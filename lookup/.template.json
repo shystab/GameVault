@@ -1,0 +1,16 @@
+{
+ "id": "example-game-id",
+ "title_cn": "中文名",
+ "title_jp": "原文名",
+ "aliases": ["别名1", "Alias"],
+ "ids": { "dlsite": null, "steam": null, "itch": null },
+ "dev": "社团 / 开发者",
+ "series": null,
+ "status": "pending",
+ "lookup": [
+  { "type": "keyword", "value": "值得一试的搜索词" },
+  { "type": "note", "value": "为什么难找 / 怎么找" }
+ ],
+ "sources": [],
+ "updated": "YYYY-MM-DD"
+}

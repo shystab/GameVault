@@ -1,0 +1,35 @@
+{
+ "title_cn": "LUNA",
+ "title_jp": "LUNA",
+ "aliases": [
+  "露娜",
+  "LUNA Hypnosis Lab"
+ ],
+ "ids": {
+  "dlsite": null,
+  "steam": "3437200",
+  "itch": null
+ },
+ "dev": "Hypnosis Lab, WorkNite Games",
+ "series": null,
+ "status": "verified",
+ "lookup": [
+  {
+   "type": "steam_app",
+   "url": "https://store.steampowered.com/app/3437200/"
+  },
+  {
+   "type": "keyword",
+   "value": "LUNA Hypnosis Lab 百合 卡牌"
+  },
+  {
+   "type": "note",
+   "value": "开发商 Hypnosis Lab / WorkNite Games，发行 Alice Publication / Eternal Alice Media；与「修干嘛？二手3C店的闇营业」同一圈子"
+  }
+ ],
+ "sources": [
+  "https://store.steampowered.com/app/3437200/"
+ ],
+ "id": "luna",
+ "updated": "2026-12-20"
+}

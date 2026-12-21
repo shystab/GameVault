@@ -1,0 +1,26 @@
+{
+ "id": "sese",
+ "title_cn": "涩涩",
+ "title_jp": "",
+ "aliases": [],
+ "ids": {
+  "dlsite": null,
+  "steam": null,
+  "itch": null
+ },
+ "dev": "",
+ "series": null,
+ "status": "pending",
+ "lookup": [
+  {
+   "type": "keyword",
+   "value": "涩涩"
+  },
+  {
+   "type": "note",
+   "value": "纯中文名（可能是占位目录名），未找到原名"
+  }
+ ],
+ "sources": [],
+ "updated": "2026-12-20"
+}

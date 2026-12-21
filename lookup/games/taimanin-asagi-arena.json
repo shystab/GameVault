@@ -1,0 +1,29 @@
+{
+ "title_cn": "对魔忍 阿莎姬外传 竞技场",
+ "title_jp": "対魔忍アサギ外伝 アリーナ",
+ "aliases": [
+  "对魔忍 竞技场",
+  "阿莎姬外传"
+ ],
+ "ids": {
+  "dlsite": null,
+  "steam": null,
+  "itch": null
+ },
+ "dev": "Lilith",
+ "series": "taimanin",
+ "status": "pending",
+ "lookup": [
+  {
+   "type": "keyword",
+   "value": "対魔忍アサギ外伝 アリーナ"
+  },
+  {
+   "type": "note",
+   "value": "Steam 搜到「对魔忍Collection」(1330250) 可能是合集，待确认是否包含本作"
+  }
+ ],
+ "sources": [],
+ "id": "taimanin-asagi-arena",
+ "updated": "2026-12-20"
+}

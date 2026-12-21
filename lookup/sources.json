@@ -1,0 +1,123 @@
+{
+ "updated": "2026-12-20",
+ "note": "通用「找游戏」途径清单。不是游戏的单一数据源，而是『去哪里能找到』的导航。",
+ "sources": [
+  {
+   "id": "dlsite",
+   "name": "DLsite",
+   "url": "https://www.dlsite.com/",
+   "kind": "store",
+   "access": "proxy",
+   "what": "同人(RJ) / 美少女游戏(VJ) 商品页：原名、社团、发售日、対応言語、评分、販売数、DLC",
+   "tips": "搜索页 URL 结尾要带 /；页面需 UTF-8 解码；加 Cookie adultchecked=1 过年龄确认；地区隐藏的作品可试 JSON 接口 + 图片桶（RJ号向上取整到千位目录）"
+  },
+  {
+   "id": "steam",
+   "name": "Steam",
+   "url": "https://store.steampowered.com/",
+   "kind": "store",
+   "access": "proxy",
+   "what": "appid → 开发商/发行商/发售日/语言/类型/截图/简介；有官方 API",
+   "tips": "非官方接口：api/appdetails?appids=；storesearch 搜名字；页面搜索可加 developer= / publisher= 枚举开发者作品；成人内容需 cc=us"
+  },
+  {
+   "id": "steam-appreviews",
+   "name": "Steam 评测接口",
+   "url": "https://store.steampowered.com/appreviews/",
+   "kind": "api",
+   "access": "proxy",
+   "what": "appreviews/<appid>?json=1 → query_summary.review_score (1-9) 换算评分",
+   "tips": "rating 5 分制可用 review_score/9*5 估算"
+  },
+  {
+   "id": "itch",
+   "name": "itch.io",
+   "url": "https://itch.io/",
+   "kind": "store",
+   "access": "proxy",
+   "what": "独立/欧美成人游戏：tag 页、作者页、devlog",
+   "tips": "game_cell 结构；tag-adult 可按 popularity/new-and-popular 排序"
+  },
+  {
+   "id": "doujinchart",
+   "name": "DoujinChart",
+   "url": "https://doujinchart.com/",
+   "kind": "aggregator",
+   "access": "proxy",
+   "what": "DLsite + FANZA 聚合榜；items/<id> 作品资料页",
+   "tips": "周榜页面内有 JSON-LD ItemList"
+  },
+  {
+   "id": "fanza",
+   "name": "FANZA / DMM 同人",
+   "url": "https://www.dmm.co.jp/dc/doujin/",
+   "kind": "store",
+   "access": "blocked",
+   "what": "日本最大同人平台（DLsite 没有的作品常在这里）",
+   "tips": "本机直连显示地区不可用；代理 SSL 失败"
+  },
+  {
+   "id": "vndb",
+   "name": "VNDB",
+   "url": "https://vndb.org/",
+   "kind": "database",
+   "access": "proxy",
+   "what": "视觉小说数据库：评分、发售日、别名、关联作品；有 API",
+   "tips": "适合找 galgame 的别名/英文名"
+  },
+  {
+   "id": "bangumi",
+   "name": "Bangumi 番组计划",
+   "url": "https://bgm.tv/",
+   "kind": "database",
+   "access": "proxy",
+   "what": "中文 galgame 评分/条目",
+   "tips": "样本量小，注意看人数"
+  },
+  {
+   "id": "erogamescape",
+   "name": "ErogameScape（批评空间）",
+   "url": "https://erogamescape.dyndns.org/",
+   "kind": "database",
+   "access": "blocked",
+   "what": "日文 galgame 评分/口碑",
+   "tips": "本机连不上"
+  },
+  {
+   "id": "2dfan",
+   "name": "2DFan",
+   "url": "https://www.2dfan.com/",
+   "kind": "database",
+   "access": "proxy",
+   "what": "中文 galgame 资料库、汉化信息",
+   "tips": "内容需登录"
+  },
+  {
+   "id": "hgamer",
+   "name": "hgamer.tw",
+   "url": "https://hgamer.tw/",
+   "kind": "media",
+   "access": "proxy",
+   "what": "中文成人游戏评测/推荐，常给出 Steam 链接与语言信息",
+   "tips": "评测里常出现游戏原名"
+  },
+  {
+   "id": "github-search",
+   "name": "GitHub 搜索（反查 RJ号/原名）",
+   "url": "https://github.com/search",
+   "kind": "community",
+   "access": "proxy",
+   "what": "公开仓库里的游戏索引/汉化名单/数据抓取项目常含 RJ号与中文名",
+   "tips": "搜 RJ 号、原名或中文译名；找到后顺藤摸瓜看项目的其它数据"
+  },
+  {
+   "id": "author-homepages",
+   "name": "作者主页 / Discord",
+   "url": null,
+   "kind": "community",
+   "access": "proxy",
+   "what": "个人开发者常把作品列表、Demo、更新放在个人站/Discord",
+   "tips": "例：MouseKKK → https://mousekkkweb.pages.dev/ ；作品在 Steam 国区可能搜不到"
+  }
+ ]
+}

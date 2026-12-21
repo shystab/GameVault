@@ -1,0 +1,33 @@
+{
+ "title_cn": "NTR大师（NTR Master）",
+ "title_jp": "NTR Master",
+ "aliases": [
+  "NTR大师",
+  "NTR Master"
+ ],
+ "ids": {
+  "dlsite": null,
+  "steam": null,
+  "itch": "ntr-master"
+ },
+ "dev": "iskanime",
+ "series": null,
+ "status": "verified",
+ "lookup": [
+  {
+   "type": "itch",
+   "url": "https://iskanime.itch.io/ntr-master"
+  },
+  {
+   "type": "author_home",
+   "url": "https://iskanime.itch.io/"
+  },
+  {
+   "type": "note",
+   "value": "个人作者 iskanime 的 Unity 3D 作品，官中；本地为较早版本"
+  }
+ ],
+ "sources": [],
+ "id": "ntr-master",
+ "updated": "2026-12-20"
+}

@@ -1,0 +1,30 @@
+{
+ "id": "euphoria",
+ "title_cn": "euphoria（乐园）",
+ "title_jp": "euphoria（ユーフォリア）",
+ "aliases": [
+  "乐园 HD",
+  "euphoria",
+  "乐园"
+ ],
+ "ids": {
+  "dlsite": null,
+  "steam": null,
+  "itch": null
+ },
+ "dev": "CLOCKUP",
+ "series": null,
+ "status": "verified",
+ "lookup": [
+  {
+   "type": "official",
+   "url": "http://entacom.org/clockup/product/euphoria/product.html"
+  },
+  {
+   "type": "keyword",
+   "value": "euphoria CLOCKUP"
+  }
+ ],
+ "sources": [],
+ "updated": "2026-12-20"
+}

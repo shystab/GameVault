@@ -1,0 +1,40 @@
+{
+ "title_cn": "Seaven Days",
+ "title_jp": "セヴンデイズ 見知らぬJKと密室生活",
+ "aliases": [
+  "セヴンデイズ",
+  "Seven Days",
+  "seavendays"
+ ],
+ "ids": {
+  "dlsite": "RJ01333591",
+  "steam": null,
+  "itch": null
+ },
+ "dev": "ぽめ屋",
+ "series": null,
+ "status": "verified",
+ "lookup": [
+  {
+   "type": "dlsite_work",
+   "url": "https://www.dlsite.com/maniax/work/=/product_id/RJ01333591.html"
+  },
+  {
+   "type": "dlsite_circle",
+   "url": "https://www.dlsite.com/maniax/circle/profile/=/maker_id/RG01038414.html"
+  },
+  {
+   "type": "keyword",
+   "value": "セヴンデイズ 見知らぬJK"
+  },
+  {
+   "type": "note",
+   "value": "DLsite 页面在本地区被隐藏（RegionHiddenFilter）；资料可用 DLsite JSON 接口取得，封面/截图在 RJ01334000 图片桶（img_main / img_smp1..4.jpg）"
+  }
+ ],
+ "sources": [
+  "https://www.dlsite.com/maniax/work/=/product_id/RJ01333591.html"
+ ],
+ "id": "seaven-days",
+ "updated": "2026-12-20"
+}

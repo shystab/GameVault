@@ -1,0 +1,95 @@
+import json, shutil, sys, subprocess, tempfile
+from pathlib import Path
+from unittest.mock import patch
+import vault, versions
+
+def check():
+    assert versions.compare('1.03','v1.3') is False
+    assert versions.compare('v1.03','1.10') is True
+    assert versions.compare('0.47D','1.0') is None
+    with patch('versions.requests.get',side_effect=versions.requests.Timeout):
+        versions.run(vault,vault.argparse.Namespace(check=True,dry_run=True))
+    with tempfile.TemporaryDirectory(dir=vault.BASE) as tmp:
+        shutil.copytree(Path(vault.CARDS),Path(tmp)/'cards')
+        shutil.copytree(Path(vault.BASE)/'studios',Path(tmp)/'studios')
+        shutil.copy(Path(vault.BASE)/'aliases.json',Path(tmp)/'aliases.json')
+        code="""import mcp_server as m,sys
+from pathlib import Path
+v=m.vault
+base=Path(sys.argv[1])
+(base/'ui').mkdir()
+v.write(base/'groups.json',dict(version=1,groups=[]))
+v.write(base/'aliases.json',v.read(v.BASE/'aliases.json'))
+v.BASE=base
+v.ROOT=str(base)
+v.CARDS=str(base/'cards')
+v.ASSETS=str(base/'assets')
+m.main()"""
+        proc=subprocess.Popen([sys.executable,'-X','utf8','-c',code,tmp],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding='utf8')
+        def request(method,**params):
+            print(json.dumps(dict(jsonrpc='2.0',id=1,method=method,params=params)),file=proc.stdin,flush=True)
+            return json.loads(proc.stdout.readline())['result']
+        def call(tool,error=False,**args):
+            result=request('tools/call',name=tool,arguments=args)
+            assert result['isError']==error,(tool,result)
+            if not error:
+                return json.loads(result['content'][0]['text'])
+        try:
+            request('initialize')
+            names=request('tools/list')['tools']
+            tools={x['name'] for x in names}
+            assert len(tools)==20 and len(tools)==len(names),sorted(tools)
+            assert {'vault_card','vault_studio','vault_group','find_game','lookup_draft'}<tools
+            assert not tools&{'vault_fill','lookup_find','group_create','group_list'}
+            cid='AV Director Life v1.239'
+            for key in ['vault_stats','vault_doctor','vault_versions','vault_list','vault_validate','vault_export','vault_missing','lookup_validate']:
+                call(key)
+            for key in ['vault_identify','card_alias_resolve','vault_get']:
+                call(key,id=cid)
+            call('vault_identify',True,id='../invalid')
+            assert call('find_game',query='5149970',steam=False,dlsite=False)[0]['matched'][0]['field']=='note'
+            assert call('find_game',query='Ｅlectronic　Store',steam=False,dlsite=False)[0]['id']=='3c-store'
+            for _ in range(2):
+                rows=call('lookup_record',card_id=cid,query='fixture',finding='temporary test')
+                assert len(rows)==1
+            call('lookup_record',True,card_id=cid,query='fixture',finding='test',url='file:///x')
+            call('vault_export')
+            assert next(c for c in vault.read(vault.Path(tmp)/'ui/cards.json') if c['id']==cid)['clues']==rows
+            saved=call('lookup_record',action='edit',card_id=cid,key=rows[0]['key'],query='fixture',finding='revised')
+            assert not call('lookup_record',action='remove',card_id=cid,key=saved[0]['key'])
+            assert call('find_game',query='5149970',dlsite=False,steam=False)[0]['matched'][0]['polarity']=='excludes'
+            draft=call('lookup_draft',action='save',query='只有一张截图')
+            assert call('lookup_draft',action='list')==[draft]
+            call('lookup_draft',action='remove',id=draft['id'])
+            call('lookup_draft',True,action='save',query=123)
+            created=call('vault_card',action='create',patch={'title_cn':'MCP 新卡'})
+            assert created['id'].startswith('work-') and created['status']=='draft'
+            preview=call('vault_card',action='edit',id=created['id'],patch={'notes':'预览'},dry_run=True)
+            assert preview['dry_run'] and preview['diff']['notes']['new']=='预览'
+            assert not vault.read(vault.Path(tmp)/'cards'/(created['id']+'.json')).get('notes')
+            after=call('vault_card',action='edit',id=created['id'],patch={'notes':'已保存'},expected=preview['revision'])
+            assert after['diff']['notes']['new']=='已保存'
+            call('vault_card',True,action='edit',id='missing',patch={'notes':'x'})
+            call('find_game',query='游戏',dlsite=False,steam=False)
+            call('lookup_get',id=next((vault.BASE/'lookup/games').glob('*.json')).stem)
+            firms=call('vault_studio')
+            assert len(firms)==46
+            firm=call('vault_studio',id='qruppo')
+            updated=call('vault_studio',id='qruppo',expected=firm['revision'],patch={'desc':'test profile'})
+            assert updated['desc']=='test profile' and call('vault_studio',id='qruppo')['desc']=='test profile'
+            call('vault_studio',True,id='qruppo',expected=firm['revision'],patch={'desc':'stale'})
+            assert call('vault_group',action='list')==[]
+            assert call('vault_group',action='create',name='测试')[0]['name']=='测试'
+            call('vault_group',action='rename',id='测试',name='改名')
+            assert call('vault_group',action='set_color',id='改名',color='#112233')[0]['color']=='#112233'
+            for action in ['add_game','remove_game']:
+                call('vault_group',action=action,id='改名',card_id=cid)
+            call('vault_group',True,action='add_game',id='不存在',card_id=cid)
+            call('vault_group',True,action='list',bad='x')
+            assert call('vault_group',action='delete',id='改名')==[]
+            print('MCP OK',len(names))
+        finally:
+            proc.stdin.close()
+            proc.wait(timeout=5)
+
+if __name__=='__main__':check()

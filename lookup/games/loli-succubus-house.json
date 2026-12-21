@@ -1,0 +1,29 @@
+{
+ "id": "loli-succubus-house",
+ "title_cn": "萝莉魅魔馆",
+ "title_jp": "ロリサキュバスの館",
+ "aliases": [
+  "萝莉魅魔馆",
+  "ロリサキュバスの館"
+ ],
+ "ids": {
+  "dlsite": "RJ01315620",
+  "steam": null,
+  "itch": null
+ },
+ "dev": "PAON",
+ "series": null,
+ "status": "verified",
+ "lookup": [
+  {
+   "type": "dlsite_work",
+   "url": "https://www.dlsite.com/maniax/work/=/product_id/RJ01315620.html"
+  },
+  {
+   "type": "keyword",
+   "value": "ロリサキュバスの館"
+  }
+ ],
+ "sources": [],
+ "updated": "2026-12-20"
+}

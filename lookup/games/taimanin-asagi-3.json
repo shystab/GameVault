@@ -1,0 +1,29 @@
+{
+ "title_cn": "对魔忍 阿莎姬3",
+ "title_jp": "対魔忍アサギ3",
+ "aliases": [
+  "对魔忍阿莎姬3",
+  "Taimanin Asagi 3"
+ ],
+ "ids": {
+  "dlsite": null,
+  "steam": null,
+  "itch": null
+ },
+ "dev": "Lilith",
+ "series": "taimanin",
+ "status": "pending",
+ "lookup": [
+  {
+   "type": "keyword",
+   "value": "対魔忍アサギ3"
+  },
+  {
+   "type": "note",
+   "value": "Steam 上搜到阿莎姬1(2430160)、2(4514060)，未搜到3；可查 DLsite / FANZA 的 Lilith 作品页"
+  }
+ ],
+ "sources": [],
+ "id": "taimanin-asagi-3",
+ "updated": "2026-12-20"
+}

@@ -1,0 +1,30 @@
+{
+ "id": "bosei-girlfriend",
+ "title_cn": "母性女友",
+ "title_jp": "母性カノジョ -子宮 帰還編-",
+ "aliases": [
+  "母性女友",
+  "母性女友呵护有加",
+  "母性カノジョ"
+ ],
+ "ids": {
+  "dlsite": null,
+  "steam": null,
+  "itch": null
+ },
+ "dev": "あかべぇそふとつぅ",
+ "series": null,
+ "status": "verified",
+ "lookup": [
+  {
+   "type": "keyword",
+   "value": "母性カノジョ -子宮 帰還編-"
+  },
+  {
+   "type": "official",
+   "url": "https://vndb.org/v21432"
+  }
+ ],
+ "sources": [],
+ "updated": "2026-12-20"
+}

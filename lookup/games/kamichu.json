@@ -1,0 +1,34 @@
+{
+ "id": "kamichu",
+ "title_cn": "神明的选择！老师超适合当女孩子！",
+ "title_jp": "神様ちゅ～ず！ センセー女の子似合ってるよっ！",
+ "aliases": [
+  "神明的选择",
+  "kamichu",
+  "神様ちゅ～ず"
+ ],
+ "ids": {
+  "dlsite": null,
+  "steam": null,
+  "itch": null
+ },
+ "dev": "くまのみそふと",
+ "series": null,
+ "status": "verified",
+ "lookup": [
+  {
+   "type": "keyword",
+   "value": "神様ちゅ～ず！ センセー女の子似合ってるよっ！"
+  },
+  {
+   "type": "official",
+   "url": "https://vndb.org/v55370"
+  },
+  {
+   "type": "note",
+   "value": "2025-05-30 发售；原名在 DLsite 查"
+  }
+ ],
+ "sources": [],
+ "updated": "2026-12-20"
+}

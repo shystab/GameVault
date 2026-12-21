@@ -1,0 +1,30 @@
+{
+ "id": "einethia",
+ "title_cn": "艾尼西亚与契约纹",
+ "title_jp": "エニシアと契約紋 ～馬蹄通りの小聖女～",
+ "aliases": [
+  "艾尼西亚与契约纹",
+  "艾妮希雅与契约纹",
+  "エニシアと契約紋"
+ ],
+ "ids": {
+  "dlsite": "RJ386773",
+  "steam": null,
+  "itch": null
+ },
+ "dev": "しもばしら工房",
+ "series": null,
+ "status": "verified",
+ "lookup": [
+  {
+   "type": "dlsite_work",
+   "url": "https://www.dlsite.com/maniax/work/=/product_id/RJ386773.html"
+  },
+  {
+   "type": "keyword",
+   "value": "エニシアと契約紋"
+  }
+ ],
+ "sources": [],
+ "updated": "2026-12-20"
+}

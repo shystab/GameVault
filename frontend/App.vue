@@ -1,0 +1,213 @@
+<script setup lang="ts">
+import {ref,shallowRef,computed,onMounted,nextTick} from 'vue'
+import {LibraryBig, Building2,Layers,Folder,Settings2,Search,Plus,SlidersHorizontal,
+  ArrowDownWideNarrow, X, Minus, Square, RefreshCw,EyeOff,FolderOpen,Grid3x3,Languages,GalleryHorizontalEnd} from 'lucide-vue-next'
+import Studio from './Studio.vue'
+import Shelf from './Shelf.vue'
+import Viewer from './Viewer.vue'
+import {start} from './library.js'
+
+type Entry={id:string,title:string,url:string,original?:string,dev?:string,cover?:string,count?:number,roles?:string,
+  color?:string,pictures?:string[],homepage?:string}
+const shelf=ref<InstanceType<typeof Shelf>>()
+const firm=shallowRef()
+const viewer=ref<InstanceType<typeof Viewer>>()
+const page=shallowRef({route:'',title:'我的收藏',list:false,homepage:''})
+const items=shallowRef<Entry[]>([]),filters=shallowRef<{index:number,label:string}[]>([])
+const nav=[['','收藏',LibraryBig],['studios','厂商',Building2],['series','系列',Layers],['groups','分组',Folder]] as const
+const parents:Record<string,string>={studio:'studios',group:'groups'}
+const active=computed(()=>parents[page.value.route]??page.value.route)
+const empty=ref(false),ready=ref(false),error=ref(''),settings=ref<HTMLDialogElement>()
+const native=ref(false),masked=ref(false)
+const desktop=new URLSearchParams(location.search).has('desktop')
+const $=(id:string)=>document.getElementById(id)!
+async function command(action:string){
+  const r=await fetch('/api/window',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})})
+  if(!r.ok)throw Error('窗口操作失败')
+  return r.json()
+}
+function attachWindow(detail:HTMLElement){
+  if(native.value){
+    const controls=$('frame').cloneNode(true) as HTMLElement
+    controls.removeAttribute('id')
+    detail.prepend(controls)
+  }
+}
+function mask(value:boolean){
+  masked.value=value
+  document.documentElement.classList.toggle('masked',value)
+}
+const original=ref(localStorage.originalTitle==='true')
+async function toggleTitle(){
+  const value=!original.value
+  if(native.value)await command(value?'original':'translated')
+  else localStorage.originalTitle=String(value)
+  original.value=value
+}
+const compact=ref(localStorage.compactDisplay==='true')
+const config=ref(''),copyStatus=ref('')
+async function density(value:boolean){
+  if(native.value)await command(value?'compact':'standard')
+  else localStorage.compactDisplay=String(value)
+  compact.value=value
+}
+async function preferences(){
+  settings.value?.showModal()
+  settings.value!.scrollTop=0
+  copyStatus.value=''
+  try{
+    const response=await fetch('/api/mcp-config')
+    if(!response.ok)throw Error()
+    config.value=JSON.stringify(await response.json(),null,2)
+  }catch{copyStatus.value='配置读取失败，请查看 README'}
+}
+async function copyConfig(){
+  try{
+    await navigator.clipboard.writeText(config.value)
+    copyStatus.value='已复制'
+  }catch{
+    settings.value?.querySelector('textarea')?.select()
+    copyStatus.value='请按 Ctrl+C 复制'
+  }
+}
+async function toggle(){
+  const value=!masked.value
+  if(native.value)await command(value?'hide':'show')
+  else localStorage.setItem('privateDisplay',String(value))
+  mask(value)
+}
+onMounted(async()=>{
+  try{
+    if(desktop){
+      try{
+        const state=await command('init')
+        native.value=true
+        compact.value=!!state.compact
+        original.value=!!state.original
+        document.documentElement.classList.add('desktop')
+        mask(state.private)
+      }catch{mask(localStorage.privateDisplay==='true')}
+    }else mask(localStorage.privateDisplay==='true')
+    const isDrag=(e:Event)=>e.target instanceof Element&&!!e.target.closest('.drag')
+    let pressed:{x:number,y:number}|null=null,dragging=false
+    document.addEventListener('mousedown',e=>{
+      if(e.button!==0||!isDrag(e))return
+      if(e.detail>=2){pressed=null;command('maximize');return}
+      pressed={x:e.screenX,y:e.screenY};dragging=false
+    })
+    document.addEventListener('mousemove',e=>{
+      if(!pressed||dragging||!(e.buttons&1))return
+      if(Math.abs(e.screenX-pressed.x)+Math.abs(e.screenY-pressed.y)<4)return
+      dragging=true;pressed=null
+      command('start_dragging')
+    })
+    const release=()=>{pressed=null;dragging=false}
+    document.addEventListener('mouseup',release)
+    window.addEventListener('blur',release)
+    document.addEventListener('click',e=>{
+      const action=(e.target as Element).closest<HTMLElement>('[data-win]')?.dataset.win
+      if(action)command(action)
+    })
+    await nextTick()
+    await start({page,firm,items,empty,filters,attachWindow,viewer:viewer.value})
+    ready.value=true
+  }catch(e){error.value=String(e)}
+})
+</script>
+<template>
+  <Viewer ref="viewer"/>
+  <Shelf v-if="!masked" ref="shelf" :items="items" :original="original"/>
+  <div id="frame" v-if="native" class="frame">
+    <div class="drag"></div>
+    <button data-win="minimize" aria-label="最小化"><Minus/></button>
+    <button data-win="maximize" aria-label="最大化或还原"><Square/></button>
+    <button data-win="close" aria-label="关闭"><X/></button>
+  </div>
+  <nav aria-label="主导航">
+    <a v-for="[key,label,icon] in nav" :key="key" :href="'#/'+key" :class="{active:active===key}" :aria-label="label" :title="label">
+      <component :is="icon"/><span>{{label}}</span>
+    </a>
+    <button id="settings" @click="preferences" aria-label="设置" title="设置"><Settings2/><span>设置</span></button>
+  </nav>
+  <main>
+    <header>
+      <div class="heading"><h1>{{page.title}}</h1><small v-if="ready">{{items.length}}</small></div>
+      <div class="search"><Search/><input type="search" id="search" placeholder="搜索收藏" aria-label="搜索"><kbd>/</kbd></div>
+      <div class="controls" v-show="!page.list">
+        <label class="sort" title="排序"><ArrowDownWideNarrow/><select id="sort" aria-label="排序"><option>默认排序</option><option>评分最高</option><option>最新发售</option><option>名称</option><option>最近更新</option><option>体积最大</option></select></label>
+        <button id="filter" title="筛选" aria-label="筛选" :class="{on:filters.length}"><SlidersHorizontal/></button>
+        <button v-if="!masked&&items.length" title="陈列模式" aria-label="陈列模式" @click="shelf?.open()"><GalleryHorizontalEnd/></button>
+        <button class="density" title="紧凑排列" aria-label="紧凑排列" :aria-pressed="compact" @click="density(!compact)"><Grid3x3/></button>
+        <button class="accent" popovertarget="addMenu" title="添加与管理" aria-label="添加与管理"><Plus/></button>
+        <div id="addMenu" popover @click="($event.currentTarget as HTMLElement).hidePopover()">
+          <button id="addCard"><Plus/>添加作品</button>
+          <button id="choose"><FolderOpen/>选择目录并扫描新增</button>
+          <button id="refresh"><RefreshCw/>刷新收藏</button>
+        </div>
+      </div>
+      <button v-if="page.route==='groups'" class="accent" data-op="create" aria-label="新建分组" title="新建分组"><Plus/></button>
+    </header>
+    <Studio v-if="firm" :key="firm.id" :firm="firm" :title="page.title" :background="masked?undefined:items.find(i=>i.cover)?.cover"/>
+    <div id="chips" v-if="!page.list && filters.length"><button v-for="f in filters" :data-index="f.index" :key="f.index">{{f.label}} ×</button><button data-reset>重置</button></div>
+    <p v-if="error" role="alert">{{error}}</p>
+    <section id="grid" :class="{list:page.list,compact:compact&&!page.list}">
+      <template v-if="page.list">
+        <article v-for="item in items" :key="item.id">
+          <a :href="item.url">
+            <div class="strip" v-if="item.pictures?.length"><img v-for="pic in item.pictures" :src="pic" loading="lazy" alt=""></div>
+            <h2>{{item.title}}</h2><small>{{item.count}} 部作品　{{item.roles}}</small>
+          </a>
+          <a v-if="item.homepage" :href="item.homepage" target="_blank" rel="noreferrer" class="gold">官网 ↗</a>
+          <div v-if="page.route==='groups'" class="tools" :data-id="item.id">
+            <input type="color" aria-label="换色" :value="item.color"><button data-op="rename">重命名</button><button data-op="delete">删除</button>
+          </div>
+        </article>
+      </template>
+      <template v-else>
+        <a class="game" v-for="(item,i) in items" :key="item.id" :href="item.url" :title="masked?undefined:(original&&item.original||item.title)">
+          <div class="box">
+            <template v-if="item.cover">
+              <div class="wash" aria-hidden="true"><img :src="item.cover" alt="" loading="lazy"></div>
+              <img :src="item.cover" alt="" loading="lazy" decoding="async">
+            </template>
+            <div v-else class="placeholder">{{item.title}}</div>
+            <EyeOff v-if="masked" class="veil"/>
+          </div>
+          <strong>{{masked?'藏品 '+String(i+1).padStart(2,'0'):(original&&item.original||item.title)}}</strong>
+          <span v-if="!masked">{{item.dev}}</span>
+        </a>
+      </template>
+      <article v-if="ready&&!items.length" class="welcome">
+        <LibraryBig/>
+        <h2>{{empty?'收藏第一部作品':page.route==='groups'?'还没有分组':'没有匹配的内容'}}</h2>
+        <template v-if="empty&&!page.list"><p>手动添加作品，或从本地游戏目录开始。</p>
+          <button class="accent" @click="$('addCard').click()">添加作品</button>
+          <button v-if="desktop" @click="$('choose').click()">选择目录</button>
+        </template>
+        <button v-else-if="page.route==='groups'" data-op="create">新建分组</button>
+        <button v-else data-reset>清空搜索和筛选</button>
+      </article>
+    </section>
+  </main>
+  <dialog ref="settings" class="prefs">
+    <div class="row"><h2>设置</h2><button @click="settings?.close()" aria-label="关闭设置"><X/></button></div>
+    <section>
+      <button role="switch" :aria-checked="original" @click="toggleTitle"><Languages/>优先显示原名<i/></button>
+      <p>收藏墙缺少原名时显示收藏标题。</p>
+      <button id="privacy" role="switch" :aria-checked="masked" @click="toggle"><EyeOff/>隐蔽模式<i/></button>
+      <p>隐藏收藏墙的封面和标题，详情仍可查看。</p>
+    </section>
+    <details class="help"><summary>使用帮助 · GameVault 1.0</summary>
+    <section>
+      <div class="row"><h3>接入自己的 AI 助手</h3><button :disabled="!config" @click="copyConfig">复制 MCP 配置</button></div>
+      <p>让 Agent 查找作品、补充资料或整理分组。仅浏览收藏无需接入。</p>
+      <details><summary>如何连接</summary>
+        <p>安装 Python 3.11 或更新版本，在 GameVault 目录运行 <code>python -m pip install -r requirements.txt</code>。将配置合并到支持 stdio 的客户端，必要时将 python 换成解释器绝对路径。</p>
+        <textarea readonly aria-label="MCP 配置" :value="config" rows="7"></textarea>
+        <p>只连接可信客户端。Agent 能读取和修改名片，资料可能发送给你选择的模型。</p>
+      </details>
+      <small role="status">{{copyStatus}}</small>
+      <details><summary>如何备份</summary><p>关闭应用和 Agent 后，复制整个 GameVault 文件夹。游戏本体和存档需单独备份。</p></details>
+    </section></details>
+  </dialog>
+</template>

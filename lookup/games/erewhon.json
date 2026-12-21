@@ -1,0 +1,27 @@
+{
+ "id": "erewhon",
+ "title_cn": "Erewhon",
+ "title_jp": "",
+ "aliases": [],
+ "ids": {
+  "dlsite": null,
+  "steam": null,
+  "itch": null
+ },
+ "dev": "",
+ "series": null,
+ "status": "pending",
+ "lookup": [
+  {
+   "type": "keyword",
+   "value": "Erewhon"
+  },
+  {
+   "type": "note",
+   "polarity": "excludes",
+   "value": "「エレホン」，DLsite/Steam 的 EREWHON(5149970) 是另一款未发售英文游戏，本地这份大概率是另一部日系作品；需确认原名/来源"
+  }
+ ],
+ "sources": [],
+ "updated": "2026-12-20"
+}

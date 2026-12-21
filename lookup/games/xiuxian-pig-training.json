@@ -1,0 +1,50 @@
+{
+ "title_cn": "修仙•母珠传",
+ "title_jp": "修仙•母珠传 Pig Training Legend",
+ "aliases": [
+  "修仙母猪传",
+  "Pig Training Legend",
+  "修仙母珠传",
+  "修仙·母珠传"
+ ],
+ "ids": {
+  "dlsite": null,
+  "steam": "3262320",
+  "itch": null
+ },
+ "dev": "MouseKKK",
+ "series": null,
+ "status": "verified",
+ "lookup": [
+  {
+   "type": "steam_app",
+   "url": "https://store.steampowered.com/app/3262320/"
+  },
+  {
+   "type": "steam_dev",
+   "url": "https://store.steampowered.com/search/?developer=MouseKKK"
+  },
+  {
+   "type": "author_home",
+   "url": "https://mousekkkweb.pages.dev/"
+  },
+  {
+   "type": "discord",
+   "url": "https://discord.com/channels/1298622047299178558/1306546498183499829"
+  },
+  {
+   "type": "keyword",
+   "value": "修仙•母珠传 Pig Training Legend"
+  },
+  {
+   "type": "note",
+   "value": "Steam 国区可能搜不到，用 cc=us 或作者页找；同作者另有「我又幻想了」(3668800)"
+  }
+ ],
+ "sources": [
+  "https://store.steampowered.com/app/3262320/",
+  "https://mousekkkweb.pages.dev/"
+ ],
+ "id": "xiuxian-pig-training",
+ "updated": "2026-12-20"
+}

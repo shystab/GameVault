@@ -1,0 +1,26 @@
+{
+ "id": "taxi-driver",
+ "title_cn": "出租车司机",
+ "title_jp": "Taxi Driver",
+ "aliases": [],
+ "ids": {
+  "dlsite": null,
+  "steam": null,
+  "itch": null
+ },
+ "dev": "",
+ "series": null,
+ "status": "pending",
+ "lookup": [
+  {
+   "type": "keyword",
+   "value": "出租车司机"
+  },
+  {
+   "type": "note",
+   "value": "Steam/DLsite 搜「Taxi Driver」同名太多（多为模拟驾驶），无法确认"
+  }
+ ],
+ "sources": [],
+ "updated": "2026-12-20"
+}

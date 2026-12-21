@@ -1,0 +1,31 @@
+{
+ "id": "meikura",
+ "title_cn": "桃色女将的穗乃香",
+ "title_jp": "桃色女将の穂乃香さん ～イケない、お・も・て・な・し～",
+ "aliases": [
+  "梅克拉",
+  "メイクラ",
+  "桃色女将の穂乃香さん",
+  "桃色女将的穗乃香（桃色女将の穂乃香さん）"
+ ],
+ "ids": {
+  "dlsite": "VJ01006583",
+  "steam": null,
+  "itch": null
+ },
+ "dev": "だーくニャー！",
+ "series": null,
+ "status": "verified",
+ "lookup": [
+  {
+   "type": "dlsite_work",
+   "url": "https://www.dlsite.com/pro/work/=/product_id/VJ01006583.html"
+  },
+  {
+   "type": "note",
+   "value": "本地目录名 梅克拉（メイクラ） 与实际内容不符；实际是 VJ01006583 桃色女将の穂乃香さん"
+  }
+ ],
+ "sources": [],
+ "updated": "2026-12-20"
+}

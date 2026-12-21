@@ -1,0 +1,38 @@
+{
+ "title_cn": "修干嘛？二手3C店的闇营业",
+ "title_jp": "修干嘛？二手3C店的闇营业",
+ "aliases": [
+  "Electronic Store",
+  "修干嘛",
+  "二手3C店",
+  "Secrets and Used Tech",
+  "Sex, Secrets & Used Tech"
+ ],
+ "ids": {
+  "dlsite": null,
+  "steam": "3576350",
+  "itch": null
+ },
+ "dev": "WorkNite Games, 78Games",
+ "series": null,
+ "status": "verified",
+ "lookup": [
+  {
+   "type": "steam_app",
+   "url": "https://store.steampowered.com/app/3576350/"
+  },
+  {
+   "type": "keyword",
+   "value": "修干嘛 二手3C店的闇营业"
+  },
+  {
+   "type": "note",
+   "value": "本地目录名 Electronic Store，steam_appid.txt=3576350；英文名 Sex, Secrets & Used Tech"
+  }
+ ],
+ "sources": [
+  "https://store.steampowered.com/app/3576350/"
+ ],
+ "id": "3c-store",
+ "updated": "2026-12-20"
+}

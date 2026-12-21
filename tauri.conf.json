@@ -1,0 +1,28 @@
+{
+  "productName": "GameVault",
+  "identifier": "app.gamevault.library",
+  "version": "1.0.0",
+  "build": {
+    "frontendDist": "http://127.0.0.1:8765"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "GameVault",
+        "width": 1300,
+        "height": 820,
+        "minWidth": 800,
+        "minHeight": 540,
+        "center": true,
+        "theme": "Dark",
+        "decorations": false
+      }
+    ]
+  },
+  "bundle": {
+    "icon": [
+      "gamevault.ico"
+    ]
+  }
+}

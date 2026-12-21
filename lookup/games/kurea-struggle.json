@@ -1,0 +1,31 @@
+{
+ "id": "kurea-struggle",
+ "title_cn": "克蕾娅的挣扎",
+ "title_jp": "クレア・ストラグル",
+ "aliases": [
+  "克蕾娅的挣扎",
+  "克莱尔·斯特拉格尔",
+  "Kurea Struggle",
+  "Claire Struggle"
+ ],
+ "ids": {
+  "dlsite": "RJ01658536",
+  "steam": null,
+  "itch": null
+ },
+ "dev": "実用主義カンパニー",
+ "series": null,
+ "status": "verified",
+ "lookup": [
+  {
+   "type": "dlsite_work",
+   "url": "https://www.dlsite.com/maniax/work/=/product_id/RJ01658536.html"
+  },
+  {
+   "type": "keyword",
+   "value": "クレア・ストラグル"
+  }
+ ],
+ "sources": [],
+ "updated": "2026-12-20"
+}

@@ -12,11 +12,11 @@ WORK = ROOT/'.pack'
 TAURI = '--legacy' not in sys.argv
 APP = WORK/('tauri' if TAURI else 'out')/'GameVault'
 FILES = [
-    'SKILL.md','README.md','CONTRIBUTING.md','requirements.txt','requirements-desktop.txt',
+    'SKILL.md','AGENT.md','LICENSE','README.md','CONTRIBUTING.md','docs/DEVELOPMENT.md','docs/screenshots/detail.jpg','docs/screenshots/immersive.jpg','requirements.txt','requirements-desktop.txt',
     'vault.py','catalog.py','versions.py','server.py','mcp_server.py','desktop.py','tauri_desktop.py','tauri.conf.json','gamevault.ico',
     'test_api.py','test_mcp.py','test_catalog.py','test_skill.py','test_ui.py','test_portable.py','release.py','GameVault.bat','打开卡片墙.bat',
     'ui/NOTICES.txt','ui/index.html','ui/editor.js','ui/style.css','ui/app.js',
-    'tools/find.py','tools/lookup.py','tools/steam_probe.py','tools/dlsite_probe.py',
+    'tools/net.py','tools/find.py','tools/lookup.py','tools/steam_probe.py','tools/dlsite_probe.py',
     'lookup/README.md','lookup/SCHEMA.md','lookup/.template.json','lookup/sources.json',
     '.github/workflows/validate.yml',
 ]
@@ -34,7 +34,7 @@ def build(tauri=False):
 def skill_zip(target):
     """Standalone GameLookup package: stdlib-only tools, public clues and Skill."""
     with ZipFile(target,'w',ZIP_DEFLATED) as skill:
-        for f in ['SKILL.md','tools/lookup.py','lookup/SCHEMA.md','lookup/sources.json']:
+        for f in ['LICENSE','SKILL.md','tools/lookup.py','lookup/SCHEMA.md','lookup/sources.json']:
             skill.write(ROOT/f,'gamelookup/'+f)
         for p in sorted((ROOT/'lookup/games').glob('*.json')):
             skill.write(p,'gamelookup/lookup/games/'+p.name)

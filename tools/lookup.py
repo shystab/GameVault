@@ -161,6 +161,62 @@ def cmd_draft(args):
     print(json.dumps(drafts(args.action,args.id,args.query,args.finding,args.url,args.polarity),ensure_ascii=False))
 
 
+PUBLIC_FIELDS = ('id', 'title_cn', 'title_jp', 'aliases', 'ids', 'dev', 'series', 'status', 'lookup', 'sources')
+
+
+def contribute(entry, base=None):
+    """Validate a whitelist-only public entry and stage it as a contribution draft. Never edits lookup/games."""
+    if not isinstance(entry, dict):
+        raise ValueError('entry 应为对象')
+    extra = set(entry) - set(PUBLIC_FIELDS) - {'updated'}
+    if extra:
+        raise ValueError('包含非公开字段: ' + ', '.join(sorted(extra)))
+    cid = entry.get('id', '')
+    if not isinstance(cid, str) or not re.fullmatch('[a-z0-9-]+', cid):
+        raise ValueError('id 只能是小写字母、数字和连字符')
+    if os.path.exists(os.path.join(GAMES, cid + '.json')):
+        raise ValueError('同名公共条目已存在，请直接编辑后提 PR')
+    clean = {
+        'id': cid,
+        'title_cn': entry.get('title_cn', ''),
+        'title_jp': entry.get('title_jp', '') or '',
+        'aliases': list(entry.get('aliases') or []),
+        'ids': {k: (entry.get('ids') or {}).get(k) for k in ('dlsite', 'steam', 'itch')},
+        'dev': entry.get('dev', '') or '',
+        'series': entry.get('series'),
+        'status': entry.get('status') or 'pending',
+        'lookup': [],
+        'sources': list(entry.get('sources') or []),
+        'updated': datetime.date.today().isoformat(),
+    }
+    if not all(isinstance(x, str) and x.strip() for x in clean['aliases']):
+        raise ValueError('aliases 应为文本列表')
+    if not all(isinstance(x, str) and re.match(r'^https?://[^\s]+$', x) and '@' not in x.split('/')[2] for x in clean['sources']):
+        raise ValueError('sources 应为 http(s) 链接')
+    if len(clean['sources']) > 20:
+        raise ValueError('sources 过多')
+    for it in entry.get('lookup') or []:
+        if not isinstance(it, dict):
+            raise ValueError('lookup 项应为对象')
+        clean['lookup'].append({k: it[k] for k in ('type', 'value', 'url', 'polarity', 'source') if k in it})
+    errs = validate_entry(clean, cid + '.json')
+    if errs:
+        raise ValueError('校验失败: ' + '; '.join(errs))
+    folder = Path(base or ROOT) / 'lookup-contributions'
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / (cid + '.json')
+    tmp = target.with_suffix('.' + uuid.uuid4().hex)
+    tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding='utf8')
+    tmp.replace(target)
+    return dict(ok=True, id=cid, path=str(target), entry=clean,
+                note='已保存为待提交草稿；核对公开字段后再复制到 lookup/games/ 并提交 PR，不会自动公开')
+
+
+def cmd_contribute(args):
+    raw = sys.stdin.read() if args.file == '-' else open(args.file, encoding='utf-8').read()
+    print(json.dumps(contribute(json.loads(raw)), ensure_ascii=False, indent=1))
+
+
 def cmd_find(args):
     hits = search(args.query)
     if not hits:
@@ -214,8 +270,9 @@ def main():
         d.add_argument('--'+key,default='')
     d.add_argument('--polarity',default='unverified')
     p = sub.add_parser('add'); p.add_argument('file')
+    p = sub.add_parser('contribute'); p.add_argument('file')
     a = ap.parse_args()
-    {'draft':cmd_draft,'list': cmd_list, 'get': cmd_get, 'find': cmd_find, 'validate': cmd_validate, 'add': cmd_add}[a.cmd](a)
+    {'draft':cmd_draft,'contribute':cmd_contribute,'list': cmd_list, 'get': cmd_get, 'find': cmd_find, 'validate': cmd_validate, 'add': cmd_add}[a.cmd](a)
 
 
 if __name__ == '__main__':

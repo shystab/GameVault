@@ -80,11 +80,13 @@ function render(){
   const compare=[null,(a,b)=>b.rating-a.rating,(a,b)=>String(b.release||'').localeCompare(a.release||''),(a,b)=>name(a).localeCompare(name(b),'zh'),(a,b)=>String(b.updated).localeCompare(a.updated),(a,b)=>b.size_mb-a.size_mb][$('sort').selectedIndex]
   if(compare)visible.sort(compare)
 
+  const entry=(c,developer=dev(c))=>({id:c.id,url:href('game',c.id),title:name(c),original:c.title_jp,dev:developer,
+    cover:c.assets?.cover?src(c,c.thumbs.cover,true):null,art:c.assets?.cover?src(c,c.assets.cover,false):null})
+  view.collection.value=cards.filter(c=>!c.archived&&!c.duplicate_of&&c.status!=='ignored').map(c=>entry(c))
   view.empty.value=!cards.length
-  view.items.value=visible.map(c=>({id:c.id,url:href('game',c.id),title:name(c),original:c.title_jp,dev:route==='studio'
-      ? [['developer','开发'],['publisher','发行']].filter(([k])=>parent?.roles?.[k]?.includes(c.id)).map(([,label])=>label).join(' · ')
-      : dev(c),
-    cover:c.assets?.cover?src(c,c.thumbs.cover,true):null}))
+  view.items.value=visible.map(c=>entry(c,route==='studio'
+    ? [['developer','开发'],['publisher','发行']].filter(([k])=>parent?.roles?.[k]?.includes(c.id)).map(([,label])=>label).join(' · ')
+    : dev(c)))
 }
 function gallery(n){
   const shots=current.assets?.shots||[]
@@ -147,7 +149,7 @@ function show(c){
   <div class="hero ${large?'':'noCover'}"><div class="haze" aria-hidden="true">${large}</div>
     ${large?'<button class="art" aria-label="放大封面">'+large+'</button>':''}
     <div class="identity">
-    <small>${esc([c.release,c.rating!=null?'★ '+c.rating:'',c.sales!=null?'销量 '+c.sales:''].filter(Boolean).join('　 ·　 '))}</small>
+    <small class="releaseMeta">${esc([c.release,c.rating!=null?'★ '+c.rating:'',c.sales!=null?'销量 '+c.sales:''].filter(Boolean).join('　 ·　 '))}</small>
     <h1>${esc(name(c))}</h1><p>${c.title_jp!==name(c)?esc(c.title_jp):''}</p>
     ${companyLinks(c,'developer','开发商')}${companyLinks(c,'publisher','发行商')}
     ${c.series_id?`<a href="${href('series',c.series_id)}">查看系列 →</a>`:''}

@@ -38,12 +38,15 @@ m.main()"""
             request('initialize')
             names=request('tools/list')['tools']
             tools={x['name'] for x in names}
-            assert len(tools)==20 and len(tools)==len(names),sorted(tools)
-            assert {'vault_card','vault_studio','vault_group','find_game','lookup_draft'}<tools
+            assert len(tools)==21 and len(tools)==len(names),sorted(tools)
+            assert {'vault_card','vault_studio','vault_group','find_game','lookup_draft','lookup_contribute'}<tools
             assert not tools&{'vault_fill','lookup_find','group_create','group_list'}
             cid='AV Director Life v1.239'
-            for key in ['vault_stats','vault_doctor','vault_versions','vault_list','vault_validate','vault_export','vault_missing','lookup_validate']:
+            for key in ['vault_stats','vault_doctor','vault_versions','vault_list','vault_validate','vault_export','lookup_validate']:
                 call(key)
+            missing=call('vault_missing')
+            assert missing and all({'id','title_cn','status','gaps'}<=set(x) and x['gaps'] for x in missing)
+            assert any('rating' in x['gaps'] or 'links' in x['gaps'] for x in missing)
             for key in ['vault_identify','card_alias_resolve','vault_get']:
                 call(key,id=cid)
             call('vault_identify',True,id='../invalid')
@@ -73,7 +76,7 @@ m.main()"""
             call('find_game',query='游戏',dlsite=False,steam=False)
             call('lookup_get',id=next((vault.BASE/'lookup/games').glob('*.json')).stem)
             firms=call('vault_studio')
-            assert len(firms)==46
+            assert len(firms)==46 and all('gaps' in x and 'type' in x for x in firms)
             firm=call('vault_studio',id='qruppo')
             updated=call('vault_studio',id='qruppo',expected=firm['revision'],patch={'desc':'test profile'})
             assert updated['desc']=='test profile' and call('vault_studio',id='qruppo')['desc']=='test profile'
@@ -87,6 +90,13 @@ m.main()"""
             call('vault_group',True,action='add_game',id='不存在',card_id=cid)
             call('vault_group',True,action='list',bad='x')
             assert call('vault_group',action='delete',id='改名')==[]
+            contrib=call('lookup_contribute',entry={'id':'test-contribution','title_cn':'测试条目','status':'pending',
+                'lookup':[{'type':'keyword','value':'test'}]})
+            assert contrib['ok'] and contrib['id']=='test-contribution' and vault.Path(contrib['path']).is_file()
+            assert 'lookup-contributions' in contrib['path']
+            call('lookup_contribute',True,entry={'id':'erewhon','title_cn':'x','status':'pending','lookup':[{'type':'keyword','value':'x'}]})
+            call('lookup_contribute',True,entry={'id':'test-two','title_cn':'x','notes':'private','lookup':[{'type':'keyword','value':'x'}]})
+            call('lookup_contribute',True,entry={'id':'Bad_ID','title_cn':'x','status':'pending','lookup':[{'type':'keyword','value':'x'}]})
             print('MCP OK',len(names))
         finally:
             proc.stdin.close()

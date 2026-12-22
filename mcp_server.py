@@ -65,7 +65,7 @@ TOOL_DEFS = [
     },
     {
         'name': 'vault_missing',
-        'description': '列出还没整理完（pending/draft/needs-review）的名片。',
+        'description': '列出待补内容的名片：未完成状态（pending/draft/needs-review）或缺少关键字段（title_jp/dev/release/rating/desc/langs/genres/links/cover/shots）。每项返回 {id,title_cn,status,gaps}，按缺口多少排序，便于只补需要的卡片。',
         'inputSchema': {'type': 'object', 'properties': {}},
     },
     {
@@ -100,7 +100,7 @@ TOOL_DEFS.append(dict(name='vault_group',description='管理自定义分组。li
         desc=dict(type='string'),card_id=dict(type='string')))))
 
 
-TOOL_DEFS.append(dict(name='vault_studio',description='无参数列出厂商。传 id 读取详情，修改需同时提供 expected（读取的 revision）与 patch。links 整体替换，logo 为本地图片 base64。仅录入有依据的资料。',
+TOOL_DEFS.append(dict(name='vault_studio',description='无参数列出厂商（含 type 与 gaps：desc/homepage/links/logo）。传 id 读取详情，修改需同时提供 expected（读取的 revision）与 patch。links 整体替换，logo 为本地图片 base64。仅录入有依据的资料。',
     inputSchema=dict(type='object',additionalProperties=False,properties=dict(
         id=dict(type='string'),expected=dict(type='string'),patch=dict(type='object',additionalProperties=False,properties=dict(
             desc=dict(type='string'),homepage=dict(type='string'),links=dict(type='object',additionalProperties=dict(type='string')),logo=dict(type='string')))))))
@@ -118,6 +118,9 @@ TOOL_DEFS.append(dict(name='vault_card',description='创建、编辑、归档、
         patch=dict(type='object'),dry_run=dict(type='boolean',description='预览差异，不写入'),
         expected=dict(type='string',description='上次读取或预览的 revision')))))
 
+
+TOOL_DEFS.append(dict(name='lookup_contribute',description='校验并生成一条待提交的 GameLookup 公共条目草稿，只接受公开字段（id/title_cn/title_jp/aliases/ids/dev/series/status/lookup/sources），私人字段会报错。不会写入 lookup/games 或自动公开；已有同名公共条目会被拒绝。写完提醒用户核对并提 PR。',
+    inputSchema=dict(type='object',required=['entry'],additionalProperties=False,properties=dict(entry=dict(type='object')))))
 
 TOOL_DEFS.append(dict(name='lookup_draft',description='私人调查草稿，无需名片。save 传 query，新建时不传 id，更新时传 id 和完整内容。list 列出，remove 按 id 移除。',
     inputSchema=dict(type='object',required=['action'],additionalProperties=False,properties=dict(
@@ -180,6 +183,10 @@ def call_tool(name, args):
             meta=vault.read(vault.BASE/'ui/meta.json')
             return dict(ok=True,counts=meta.get('counts',{}),log=log.strip())
         return capture(getattr(vault,'cmd_'+name[6:]),argparse.Namespace(**args))
+    if name=='lookup_contribute':
+        if set(args)!={'entry'} or not isinstance(args['entry'],dict):
+            raise ValueError('工具参数错误')
+        return lookup.contribute(args['entry'],base=vault.BASE)
     if name=='lookup_draft':
         if set(args)-{'action','id','query','finding','url','polarity'} or any(not isinstance(v,str) for v in args.values()):
             raise ValueError('工具参数错误')
@@ -227,8 +234,7 @@ def call_tool(name, args):
             raise ValueError('不支持此参数')
         return vault.edit_card(**args)
     if name == 'vault_missing':
-        return [{'id': c['id'], 'title_cn': c.get('title_cn'), 'status': c.get('status')}
-                for c in vault.all_cards() if c.get('status') in ('pending', 'draft', 'needs-review')]
+        return vault.missing_report()
     if name == 'vault_validate':
         return vault.validate_report()
     raise RuntimeError('unknown tool: ' + name)

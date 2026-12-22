@@ -7,13 +7,13 @@ import Shelf from './Shelf.vue'
 import Viewer from './Viewer.vue'
 import {start} from './library.js'
 
-type Entry={id:string,title:string,url:string,original?:string,dev?:string,cover?:string,count?:number,roles?:string,
+type Entry={id:string,title:string,url:string,original?:string,dev?:string,cover?:string,art?:string,count?:number,roles?:string,
   color?:string,pictures?:string[],homepage?:string}
 const shelf=ref<InstanceType<typeof Shelf>>()
 const firm=shallowRef()
 const viewer=ref<InstanceType<typeof Viewer>>()
 const page=shallowRef({route:'',title:'我的收藏',list:false,homepage:''})
-const items=shallowRef<Entry[]>([]),filters=shallowRef<{index:number,label:string}[]>([])
+const items=shallowRef<Entry[]>([]),collection=shallowRef<Entry[]>([]),filters=shallowRef<{index:number,label:string}[]>([])
 const nav=[['','收藏',LibraryBig],['studios','厂商',Building2],['series','系列',Layers],['groups','分组',Folder]] as const
 const parents:Record<string,string>={studio:'studios',group:'groups'}
 const active=computed(()=>parents[page.value.route]??page.value.route)
@@ -109,7 +109,7 @@ onMounted(async()=>{
       if(action)command(action)
     })
     await nextTick()
-    await start({page,firm,items,empty,filters,attachWindow,viewer:viewer.value})
+    await start({page,firm,items,collection,empty,filters,attachWindow,viewer:viewer.value})
     ready.value=true
   }catch(e){error.value=String(e)}
 })
@@ -124,6 +124,8 @@ onMounted(async()=>{
     <button data-win="close" aria-label="关闭"><X/></button>
   </div>
   <nav aria-label="主导航">
+    <a class="brand" href="#/" aria-label="GameVault 首页" title="GameVault"><b>GV</b></a>
+    <span class="navRule" aria-hidden="true"></span>
     <a v-for="[key,label,icon] in nav" :key="key" :href="'#/'+key" :class="{active:active===key}" :aria-label="label" :title="label">
       <component :is="icon"/><span>{{label}}</span>
     </a>
@@ -131,12 +133,12 @@ onMounted(async()=>{
   </nav>
   <main>
     <header>
-      <div class="heading"><h1>{{page.title}}</h1><small v-if="ready">{{items.length}}</small></div>
+      <div class="heading"><div class="titleLine"><h1>{{page.title}}</h1><span class="count" v-if="ready">{{String(items.length).padStart(2,'0')}}</span></div></div>
       <div class="search"><Search/><input type="search" id="search" placeholder="搜索收藏" aria-label="搜索"><kbd>/</kbd></div>
       <div class="controls" v-show="!page.list">
         <label class="sort" title="排序"><ArrowDownWideNarrow/><select id="sort" aria-label="排序"><option>默认排序</option><option>评分最高</option><option>最新发售</option><option>名称</option><option>最近更新</option><option>体积最大</option></select></label>
         <button id="filter" title="筛选" aria-label="筛选" :class="{on:filters.length}"><SlidersHorizontal/></button>
-        <button v-if="!masked&&items.length" title="陈列模式" aria-label="陈列模式" @click="shelf?.open()"><GalleryHorizontalEnd/></button>
+        <button v-if="!masked&&items.length" class="shelfEntry" title="全屏浏览" aria-label="全屏浏览" @click="shelf?.open()"><GalleryHorizontalEnd/><span>全屏</span></button>
         <button class="density" title="紧凑排列" aria-label="紧凑排列" :aria-pressed="compact" @click="density(!compact)"><Grid3x3/></button>
         <button class="accent" popovertarget="addMenu" title="添加与管理" aria-label="添加与管理"><Plus/></button>
         <div id="addMenu" popover @click="($event.currentTarget as HTMLElement).hidePopover()">
@@ -173,7 +175,7 @@ onMounted(async()=>{
             <div v-else class="placeholder">{{item.title}}</div>
             <EyeOff v-if="masked" class="veil"/>
           </div>
-          <strong>{{masked?'藏品 '+String(i+1).padStart(2,'0'):(original&&item.original||item.title)}}</strong>
+          <div class="gameTitle"><strong>{{masked?'藏品 '+String(i+1).padStart(2,'0'):(original&&item.original||item.title)}}</strong><small>{{String(i+1).padStart(2,'0')}}</small></div>
           <span v-if="!masked">{{item.dev}}</span>
         </a>
       </template>

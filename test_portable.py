@@ -60,7 +60,7 @@ else:
         r=subprocess.run([sys.executable,'mcp_server.py'],cwd=home,check=True,capture_output=True,
                          input=''.join(json.dumps(x)+'\n' for x in req),encoding='utf8')
         init,tools,stats=[json.loads(x)['result'] for x in r.stdout.splitlines()]
-        assert len(tools['tools'])>=20 and not stats['isError']
+        assert len(tools['tools'])>=21 and not stats['isError']
         assert [x.name for x in folder.iterdir()]==['demo.exe']
         print('Portable OK')
 

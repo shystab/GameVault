@@ -6,8 +6,9 @@ import re
 import sys
 import json
 import requests
+import net
 
-PROXY = None  # requests follows HTTP_PROXY / HTTPS_PROXY
+PROXY = None  # kept for callers that patch it; None lets net.proxies() decide per request
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
 
 
@@ -17,7 +18,7 @@ def clean(s):
 
 def probe(appid):
     r = requests.get(f'https://store.steampowered.com/api/appdetails?appids={appid}&cc=us&l=schinese',
-                     headers={'User-Agent': UA}, proxies=PROXY, timeout=30)
+                     headers={'User-Agent': UA, 'Accept-Encoding': 'identity'}, proxies=PROXY or net.proxies(), timeout=30)
     d = (r.json().get(str(appid)) or {}).get('data') or {}
     if not d:
         return {'appid': appid, 'error': 'no data'}
@@ -37,7 +38,7 @@ def probe(appid):
     reviews = None
     try:
         rp = requests.get(f'https://store.steampowered.com/app/{appid}/?cc=us&l=schinese',
-                          headers={'User-Agent': UA, 'Accept-Language': 'zh-CN'}, proxies=PROXY, timeout=25)
+                          headers={'User-Agent': UA, 'Accept-Language': 'zh-CN', 'Accept-Encoding': 'identity'}, proxies=PROXY or net.proxies(), timeout=25)
         hp = rp.text
         m = re.search(r'(\d+)%\s*为好评', hp) or re.search(r'(\d+)%\s*of the[^<]*reviews are positive', hp)
         if m:

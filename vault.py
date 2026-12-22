@@ -757,11 +757,53 @@ def record_clue(cid,query='',finding='',url='',action='add',key='',polarity='unv
     return [dict(row,key=catalog.revision(row)) for row in rows]
 
 
+def card_gaps(c):
+    """Missing fields that an Agent can fill; status is reported separately."""
+    gaps=[]
+    if c.get('status') in ('pending','draft','needs-review'):
+        gaps.append('status')
+    if not c.get('title_jp'): gaps.append('title_jp')
+    if not (c.get('dev') or c.get('developers') or c.get('studio_id')): gaps.append('dev')
+    if not c.get('release'): gaps.append('release')
+    if c.get('rating') is None: gaps.append('rating')
+    if not c.get('desc'): gaps.append('desc')
+    if not c.get('langs'): gaps.append('langs')
+    if not c.get('genres'): gaps.append('genres')
+    if not any((c.get('links') or {}).values()): gaps.append('links')
+    assets=c.get('assets') or {}
+    if not assets.get('cover'): gaps.append('cover')
+    if not assets.get('shots'): gaps.append('shots')
+    return gaps
+
+
+def missing_report():
+    rows=[]
+    for c in all_cards():
+        gaps=card_gaps(c)
+        if gaps:
+            rows.append(dict(id=c['id'],title_cn=c.get('title_cn',''),status=c.get('status',''),gaps=gaps))
+    rows.sort(key=lambda r:(-len(r['gaps']), r['id']))
+    return rows
+
+
+def studio_gaps(row):
+    gaps=[]
+    if not row.get('desc'): gaps.append('desc')
+    if not row.get('homepage'): gaps.append('homepage')
+    if not (row.get('links') or {}) and not row.get('homepage'): gaps.append('links')
+    if not row.get('logo'): gaps.append('logo')
+    return gaps
+
+
 def studio_profile(id=None, expected=None, patch=None):
     folder=BASE/'studios'
     paths=[p for p in folder.glob('*.json') if not p.is_symlink() and p.resolve().parent==folder]
     if id is None and patch is None:
-        return [{k:v for k,v in read(p).items() if k in ('id','name_cn','name_jp','name')} for p in paths]
+        out=[]
+        for p in paths:
+            row=read(p)
+            out.append(dict({k:v for k,v in row.items() if k in ('id','name_cn','name_jp','name','type')},gaps=studio_gaps(row)))
+        return out
     for path in paths:
         row=read(path)
         if row['id']==id and not id.startswith('name-'):

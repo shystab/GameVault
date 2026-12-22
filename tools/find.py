@@ -11,8 +11,9 @@ import json
 import html as H2
 import argparse
 import requests
+import net
 
-PROXY = None  # requests follows HTTP_PROXY / HTTPS_PROXY
+PROXY = None  # kept for callers that patch it; None lets net.proxies() decide per request
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
 H = {'User-Agent': UA, 'Accept-Encoding': 'identity', 'Accept-Language': 'ja', 'Cookie': 'adultchecked=1'}
 
@@ -25,7 +26,7 @@ def clean(s):
 
 def dl_search(q, limit=8):
     u = 'https://www.dlsite.com/maniax/fsr/=/keyword/' + requests.utils.quote(q) + '/'
-    r = requests.get(u, headers=H, proxies=PROXY, timeout=30)
+    r = requests.get(u, headers=H, proxies=PROXY or net.proxies(), timeout=30)
     r.encoding = 'utf-8'
     blocks = r.text.split('data-component="search-result-item"')[1:]
     out = []
@@ -59,7 +60,7 @@ def dl_search(q, limit=8):
 
 def steam_search(q, limit=6):
     r = requests.get('https://store.steampowered.com/api/storesearch/',
-                     params={'term': q, 'cc': 'us', 'l': 'schinese'}, headers=H, proxies=PROXY, timeout=30)
+                     params={'term': q, 'cc': 'us', 'l': 'schinese'}, headers=H, proxies=PROXY or net.proxies(), timeout=30)
     items = r.json().get('items', [])
     out = []
     for it in items[:limit]:

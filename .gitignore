@@ -22,8 +22,12 @@ lookup-drafts.private.json
 .private-display
 .compact-display
 .original-title
+lookup-contributions/
 node_modules/
-
+.review-*/
+design-lab/
+review-*.png
+review-*.jpg
 cards/
 studios/
 series/

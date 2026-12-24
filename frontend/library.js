@@ -36,14 +36,6 @@ const match=v=>normalize(JSON.stringify(v)).includes(normalize(search.value))
 const initial=inputs[0]
 
 $('refresh').onclick=()=>location.reload()
-$('choose').hidden=!desktop
-$('choose').onclick=async()=>{
-  if(!confirm('选择一个游戏根目录。只读扫描一级子文件夹，保留旧名片，停用其他根目录的启动。'))return
-  $('choose').disabled=true
-  $('choose').setAttribute('aria-busy','true')
-  try{if((await api('library',{})).changed)location.reload()}
-  finally{$('choose').disabled=false;$('choose').removeAttribute('aria-busy')}
-}
 
 function reset(){
   inputs.forEach(x=>x.checked=x===initial)

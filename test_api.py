@@ -101,6 +101,93 @@ def test_bind():
         http.shutdown()
         http.server_close()
 
+def test_import_api():
+    import base64, io, shutil, tauri_desktop, tempfile
+    from PIL import Image
+    http=server.ThreadingHTTPServer(('127.0.0.1',0),tauri_desktop.DesktopHandler)
+    http.smoke=False
+    http.ready=threading.Event()
+    threading.Thread(target=http.serve_forever,daemon=True).start()
+    url='http://127.0.0.1:'+str(http.server_port)
+    client=requests.Session()
+    client.trust_env=False
+    def post(endpoint,headers=None,**body):
+        return client.post(url+'/api/import/'+endpoint,json=body,headers=headers)
+    games=tempfile.TemporaryDirectory(prefix='gv-import-')
+    try:
+        with tempfile.TemporaryDirectory(dir=vault.BASE) as tmp,ExitStack() as stack:
+            root=Path(tmp)
+            library=Path(games.name)/'library'
+            game1=library/'第一游戏（Game One）'
+            game1.mkdir(parents=True)
+            (game1/'play.exe').write_bytes(b'x'*2048)
+            game2=library/'第二游戏'
+            game2.mkdir()
+            (game2/'launch.exe').write_bytes(b'x')
+            (library/'archive').mkdir()
+            single=Path(games.name)/'single'/'单部作品'
+            single.mkdir(parents=True)
+            (single/'a.exe').write_bytes(b'x')
+            (single/'big.exe').write_bytes(b'x'*4096)
+            for key,path in [('BASE',root),('ROOT',str(root)),('CARDS',str(root/'cards')),
+                             ('ASSETS',str(root/'assets')),('CONFIG',root/'config.local.json'),('GAL','')]:
+                stack.enter_context(patch.object(vault,key,path))
+            (root/'ui').mkdir()
+            vault.ensure_dirs()
+            stack.enter_context(patch.object(tauri_desktop,'select_folder',return_value=str(library)))
+            stack.enter_context(patch.object(tauri_desktop,'select_file',return_value=str(single/'a.exe')))
+            origin={'Origin':url}
+            assert post('pick',mode='root').status_code==403
+            assert post('pick',mode='root',headers=origin).json()=={'path':str(library)}
+            assert post('pick',mode='exe',headers=origin).json()=={'path':str(single/'a.exe')}
+            assert post('scan',folder=str(library)).status_code==403
+            assert post('pick',mode='bad',headers=origin).status_code==400
+            scan=post('scan',folder=str(library),headers=origin)
+            assert scan.ok,scan.text
+            data=scan.json()
+            assert data['total']==2 and data['skipped']==1 and not vault.card_ids()
+            first=next(x for x in data['items'] if x['name']=='第一游戏（Game One）')
+            assert first['title_cn']=='第一游戏' and first['title_jp']=='Game One'
+            probe=post('probe',path=first['path'],headers=origin)
+            assert probe.ok and probe.json()['exe']=='play.exe' and probe.json()['registered'] is None
+            image=io.BytesIO()
+            Image.new('RGB',(40,20),'red').save(image,'PNG')
+            result=post('confirm',path=first['path'],root=str(library),headers=origin,
+                        patch={'title_cn':'导入标题','genres':['ADV','纯爱'],'dev':'Studio'},cover=base64.b64encode(image.getvalue()).decode())
+            assert result.ok,result.text
+            cid=result.json()['id']
+            card=vault.load_card(cid)
+            assert card['title_cn']=='导入标题' and card['title_jp']=='Game One'
+            assert card['status']=='pending' and card['genres']==['ADV','纯爱'] and card['assets']['cover']
+            assert (root/'assets'/cid/card['assets']['cover']).is_file()
+            assert vault.paths(vault.copies(card)[0])[1].name=='play.exe'
+            assert any(c['id']==cid for c in json.loads((root/'ui/cards.json').read_text(encoding='utf8')))
+            assert post('confirm',path=first['path'],root=str(library),headers=origin,patch={}).status_code==400
+            second=post('confirm',path=game2.as_posix(),root=str(library),headers=origin,patch={})
+            assert second.ok,second.text
+            # Single exe outside the active root keeps existing cards launchable.
+            picked=post('pick',mode='exe',headers=origin).json()['path']
+            info=post('probe',path=picked,headers=origin).json()
+            assert info['exe']=='a.exe' and info['registered'] is None
+            third=post('confirm',path=picked,headers=origin,patch={'title_cn':'单部作品'})
+            assert third.ok,third.text
+            card3=vault.load_card(third.json()['id'])
+            assert card3['exe']=='a.exe'
+            assert vault.paths(vault.copies(card3)[0])[1]==single/'a.exe'
+            assert vault.paths(vault.copies(card)[0])[1]==game1/'play.exe'
+            with patch('server.subprocess.Popen') as run:
+                assert client.post(url+'/api/launch',json=dict(id=cid,action='launch')).ok
+                run.assert_called_once()
+                assert Path(run.call_args[0][0][0])==game1/'play.exe'
+            assert post('scan',folder=str(root),headers=origin).status_code==400
+            assert post('scan',folder=str(game1),headers=origin).status_code==200
+        print('Import API OK')
+    finally:
+        games.cleanup()
+        http.shutdown()
+        http.server_close()
+
 if __name__=='__main__':
     test_api()
     test_bind()
+    test_import_api()

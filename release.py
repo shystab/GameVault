@@ -58,7 +58,7 @@ def package():
             z.writestr('GameVault/.gitignore',(ROOT/'.gitignore').read_text(encoding='utf8')+
                        '\ncards/\nstudios/\nseries/\ngroups.json\naliases.json\n.venv/\n')
             if kind=='source':
-                for name in ['package.json','package-lock.json','vite.config.js','frontend/App.vue','frontend/Viewer.vue','frontend/Studio.vue','frontend/Shelf.vue','frontend/motion.js','frontend/library.js','frontend/main.ts']:
+                for name in ['package.json','package-lock.json','vite.config.js','frontend/App.vue','frontend/ImportFlow.vue','frontend/Room.vue','frontend/Viewer.vue','frontend/Studio.vue','frontend/Shelf.vue','frontend/motion.js','frontend/library.js','frontend/main.ts']:
                     z.write(ROOT/name,'GameVault/'+name)
             if kind=='windows-x64':
                 z.write(APP/'GameVault.exe','GameVault/GameVault.exe')

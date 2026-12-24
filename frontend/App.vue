@@ -5,6 +5,7 @@ import {LibraryBig, Building2,Layers,Folder,Settings2,Search,Plus,SlidersHorizon
 import Studio from './Studio.vue'
 import Shelf from './Shelf.vue'
 import Viewer from './Viewer.vue'
+import ImportFlow from './ImportFlow.vue'
 import {start} from './library.js'
 
 type Entry={id:string,title:string,url:string,original?:string,dev?:string,cover?:string,art?:string,count?:number,roles?:string,
@@ -12,6 +13,7 @@ type Entry={id:string,title:string,url:string,original?:string,dev?:string,cover
 const shelf=ref<InstanceType<typeof Shelf>>()
 const firm=shallowRef()
 const viewer=ref<InstanceType<typeof Viewer>>()
+const importer=ref<InstanceType<typeof ImportFlow>>()
 const page=shallowRef({route:'',title:'我的收藏',list:false,homepage:''})
 const items=shallowRef<Entry[]>([]),collection=shallowRef<Entry[]>([]),filters=shallowRef<{index:number,label:string}[]>([])
 const nav=[['','收藏',LibraryBig],['studios','厂商',Building2],['series','系列',Layers],['groups','分组',Folder]] as const
@@ -116,6 +118,7 @@ onMounted(async()=>{
 </script>
 <template>
   <Viewer ref="viewer"/>
+  <ImportFlow ref="importer" :desktop="desktop"/>
   <Shelf v-if="!masked" ref="shelf" :items="items" :original="original"/>
   <div id="frame" v-if="native" class="frame">
     <div class="drag"></div>
@@ -142,8 +145,8 @@ onMounted(async()=>{
         <button class="density" title="紧凑排列" aria-label="紧凑排列" :aria-pressed="compact" @click="density(!compact)"><Grid3x3/></button>
         <button class="accent" popovertarget="addMenu" title="添加与管理" aria-label="添加与管理"><Plus/></button>
         <div id="addMenu" popover @click="($event.currentTarget as HTMLElement).hidePopover()">
+          <button v-if="desktop" id="importGames" @click="importer?.open()"><FolderOpen/>导入游戏…</button>
           <button id="addCard"><Plus/>添加作品</button>
-          <button id="choose"><FolderOpen/>选择目录并扫描新增</button>
           <button id="refresh"><RefreshCw/>刷新收藏</button>
         </div>
       </div>
@@ -182,9 +185,9 @@ onMounted(async()=>{
       <article v-if="ready&&!items.length" class="welcome">
         <LibraryBig/>
         <h2>{{empty?'收藏第一部作品':page.route==='groups'?'还没有分组':'没有匹配的内容'}}</h2>
-        <template v-if="empty&&!page.list"><p>手动添加作品，或从本地游戏目录开始。</p>
-          <button class="accent" @click="$('addCard').click()">添加作品</button>
-          <button v-if="desktop" @click="$('choose').click()">选择目录</button>
+        <template v-if="empty&&!page.list"><p>从本地游戏目录导入，或手动添加作品。</p>
+          <button v-if="desktop" class="accent" @click="importer?.open()">导入游戏</button>
+          <button :class="{accent:!desktop}" @click="$('addCard').click()">添加作品</button>
         </template>
         <button v-else-if="page.route==='groups'" data-op="create">新建分组</button>
         <button v-else data-reset>清空搜索和筛选</button>
@@ -192,7 +195,7 @@ onMounted(async()=>{
     </section>
   </main>
   <dialog ref="settings" class="prefs">
-    <div class="row"><h2>设置</h2><button @click="settings?.close()" aria-label="关闭设置"><X/></button></div>
+    <div class="row prefsHead"><h2>设置</h2><button type="button" @click="settings?.close()" aria-label="关闭设置"><X/></button></div>
     <section>
       <button role="switch" :aria-checked="original" @click="toggleTitle"><Languages/>优先显示原名<i/></button>
       <p>收藏墙缺少原名时显示收藏标题。</p>
@@ -201,15 +204,35 @@ onMounted(async()=>{
     </section>
     <details class="help"><summary>使用帮助 · GameVault 1.0</summary>
     <section>
-      <div class="row"><h3>接入自己的 AI 助手</h3><button :disabled="!config" @click="copyConfig">复制 MCP 配置</button></div>
-      <p>让 Agent 查找作品、补充资料或整理分组。仅浏览收藏无需接入。</p>
+      <h3>导入游戏</h3>
+      <p>点击收藏页右上角的 ＋ 选择「导入游戏…」。可以批量识别游戏库根目录下的文件夹，识别完成后逐个确认并补充标题、简介和封面；也可以直接选择单个游戏文件夹或 <code>.exe</code> 主程序。导入只读取游戏目录，不会写入或移动游戏文件。</p>
+      <p>列表里没有出现的游戏，可以用「添加作品」手动收藏；已有作品可在详情页「关联目录」绑定本地副本。</p>
+
+      <h3>浏览与快捷键</h3>
+      <ul>
+        <li><kbd>/</kbd> 搜索，<kbd>Esc</kbd> 清空搜索或关闭当前窗口。</li>
+        <li>详情页用 <kbd>←</kbd> <kbd>→</kbd> 切换画廊截图。</li>
+        <li>全屏浏览中用方向键、滚轮或拖拽切换作品，<kbd>H</kbd> 隐藏界面，<kbd>M</kbd> 静音，<kbd>Esc</kbd> 返回收藏。</li>
+      </ul>
+
+      <h3>接入自己的 AI 助手</h3>
+      <p>GameVault 不内置模型和聊天框。通过 MCP 把收藏交给你的 Agent，可以查找作品、补充资料、整理分组、查看内容缺口或起草公共线索。</p>
+      <div class="row"><button :disabled="!config" @click="copyConfig">复制 MCP 配置</button><small role="status">{{copyStatus}}</small></div>
       <details><summary>如何连接</summary>
-        <p>安装 Python 3.11 或更新版本，在 GameVault 目录运行 <code>python -m pip install -r requirements.txt</code>。将配置合并到支持 stdio 的客户端，必要时将 python 换成解释器绝对路径。</p>
+        <p>安装 Python 3.11 或更新版本，在 GameVault 目录运行 <code>python -m pip install -r requirements.txt</code>。把下面的配置合并到支持 stdio 的 MCP 客户端，必要时将 python 换成解释器绝对路径。完整字段与工具约定见目录中的 AGENT.md。</p>
         <textarea readonly aria-label="MCP 配置" :value="config" rows="7"></textarea>
         <p>只连接可信客户端。Agent 能读取和修改名片，资料可能发送给你选择的模型。</p>
       </details>
-      <small role="status">{{copyStatus}}</small>
-      <details><summary>如何备份</summary><p>关闭应用和 Agent 后，复制整个 GameVault 文件夹。游戏本体和存档需单独备份。</p></details>
+
+      <h3>备份与迁移</h3>
+      <p>关闭应用和 Agent 后，复制整个 GameVault 文件夹即可保留名片、封面和分组。游戏本体和存档不在这里，需要单独备份。</p>
+
+      <h3>常见问题</h3>
+      <ul>
+        <li>导入后没有「启动游戏」按钮：没有识别到主程序。可以重新用 exe 导入，或在详情页「关联目录」里指定。</li>
+        <li>游戏提示目录不可用：检查游戏是否被移动，或重新关联本地目录。</li>
+        <li>标题、简介或封面缺失：在详情页「编辑资料」补充，或交给 Agent 用 MCP 查询后补全。</li>
+      </ul>
     </section></details>
   </dialog>
 </template>

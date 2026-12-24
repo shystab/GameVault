@@ -202,13 +202,78 @@ def folder_size(folder):
 
 
 # ---------------- scan ----------------
+def config_data():
+    if not CONFIG.exists():
+        return {}
+    try:
+        data = read(CONFIG)
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _valid_root(path):
+    p = Path(path).resolve()
+    return p.is_dir() and p != BASE and p != p.parent and p not in BASE.parents and BASE not in p.parents
+
+
+def extra_roots():
+    roots = []
+    for row in config_data().get('extra_roots') or []:
+        try:
+            p = Path(row).resolve()
+        except (OSError, ValueError):
+            continue
+        if _valid_root(p) and p not in roots:
+            roots.append(p)
+    return roots
+
+
+def library_roots():
+    roots = []
+    if GAL:
+        p = Path(GAL).resolve()
+        if p.is_dir():
+            roots.append(p)
+    for p in extra_roots():
+        if p not in roots:
+            roots.append(p)
+    return roots
+
+
 def set_library(folder):
     global GAL
     path = Path(folder).resolve(strict=True)
-    if not folder or not path.is_dir() or path == BASE or path == path.parent or BASE in path.parents:
+    if not folder or not _valid_root(path):
         raise ValueError('请选择游戏库目录，不要选择磁盘根目录或应用目录')
-    write(CONFIG,dict(games_dir=str(path)))
+    cfg = config_data()
+    previous = cfg.get('games_dir')
+    if previous and previous != str(path):
+        try:
+            old = Path(previous).resolve()
+            if _valid_root(old) and old != path:
+                extras = [Path(x).resolve() for x in cfg.get('extra_roots') or [] if Path(x).is_dir()]
+                if old not in extras:
+                    extras.append(old)
+                cfg['extra_roots'] = [str(p) for p in extras]
+        except (OSError, ValueError):
+            pass
+    cfg['games_dir'] = str(path)
+    write(CONFIG, cfg)
     GAL = str(path)
+
+
+def add_extra_root(folder):
+    """Allow launching cards outside the active library root without rescanning."""
+    path = Path(folder).resolve(strict=True)
+    if not _valid_root(path):
+        raise ValueError('无效的游戏目录')
+    cfg = config_data()
+    roots = [Path(x).resolve() for x in cfg.get('extra_roots') or [] if Path(x).is_dir()]
+    if not any(path == r for r in roots):
+        roots.append(path)
+    cfg['extra_roots'] = [str(p) for p in roots]
+    write(CONFIG, cfg)
 
 
 def cmd_scan(args):
@@ -276,6 +341,162 @@ def cmd_scan(args):
         save_card(card)
         created += 1
     print(f'scan 完成: 新建 {created} 张, 更新 {updated} 张, 跳过 {skipped} 个非游戏目录')
+
+
+# ---------------- guided import ----------------
+IMPORT_FIELDS = {'title_cn', 'title_jp', 'dev', 'developers', 'publisher', 'publishers',
+                 'release', 'genres', 'langs', 'platforms', 'aliases', 'desc', 'notes',
+                 'rating', 'links'}
+
+
+def registered_paths():
+    out = {}
+    for c in all_cards():
+        for x in copies(c):
+            if not x.get('path'):
+                continue
+            try:
+                out[Path(x['path']).resolve()] = c['id']
+            except OSError:
+                continue
+    return out
+
+
+def import_candidates(folder):
+    """List first-level folders under a candidate library root without writing anything."""
+    if not isinstance(folder, str) or not folder:
+        raise ValueError('请选择游戏库目录')
+    root = Path(folder).resolve(strict=True)
+    if not _valid_root(root):
+        raise ValueError('请选择游戏库目录，不要选择磁盘根目录或应用目录')
+    registered = registered_paths()
+    items = []
+    skipped = 0
+    with os.scandir(root) as entries:
+        rows = sorted(entries, key=lambda e: e.name.lower())
+    for entry in rows:
+        if not entry.is_dir(follow_symlinks=False):
+            continue
+        full = Path(entry.path).resolve()
+        if full.parent != root:
+            continue
+        name = entry.name
+        if name in EXCLUDE_DIRS or name.startswith(EXCLUDE_PREFIX):
+            skipped += 1
+            continue
+        cn, jp = split_title(name)
+        items.append(dict(path=str(full), folder=str(full), name=name,
+                          title_cn=cn, title_jp=jp, id=safe_id(name),
+                          registered=registered.get(full)))
+    return dict(root=str(root), total=len(items), skipped=skipped, items=items)
+
+
+def probe_import_path(path):
+    """Inspect a game folder or a chosen executable without changing the library."""
+    if not isinstance(path, str) or not path:
+        raise ValueError('请选择游戏文件夹或可执行文件')
+    raw = Path(path)
+    if not raw.exists():
+        raise ValueError('路径不存在')
+    chosen_exe = None
+    if raw.is_file():
+        if raw.suffix.lower() != '.exe':
+            raise ValueError('请选择 .exe 可执行文件或游戏文件夹')
+        chosen_exe = raw.resolve()
+        folder = chosen_exe.parent
+    else:
+        folder = raw.resolve()
+    if not folder.is_dir() or folder == BASE or folder in BASE.parents or BASE in folder.parents:
+        raise ValueError('不能导入应用目录或盘符根目录')
+    if folder == folder.parent:
+        raise ValueError('请选择游戏文件夹，而不是磁盘根目录')
+    if chosen_exe is not None:
+        exe = chosen_exe
+    else:
+        exe = find_exe(str(folder))
+    name = folder.name
+    cn, jp = split_title(name)
+    registered = registered_paths().get(folder)
+    return dict(path=path, folder=str(folder), name=name, title_cn=cn, title_jp=jp,
+                exe=str(Path(exe).relative_to(folder)) if exe else '',
+                exe_name=Path(exe).name if exe else '',
+                size_mb=round(folder_size(str(folder)) / 1048576, 1),
+                id=safe_id(name), registered=registered,
+                excluded=name in EXCLUDE_DIRS or name.startswith(EXCLUDE_PREFIX))
+
+
+def import_game(path, root=None, patch=None, cover=None):
+    """Create one pending card for a local game folder (or exe), optionally with cover."""
+    info = probe_import_path(path)
+    if info['registered']:
+        raise ValueError('这部作品已经在收藏中')
+    folder = Path(info['folder'])
+    if root:
+        root_path = Path(root).resolve(strict=True)
+        if not _valid_root(root_path) or root_path not in folder.parents:
+            raise ValueError('所选目录不包含这部作品')
+        if not GAL or Path(GAL).resolve() != root_path:
+            set_library(str(root_path))
+    roots = library_roots()
+    if not any(r in folder.parents for r in roots):
+        parent = folder.parent
+        try:
+            if not GAL or not Path(GAL).is_dir():
+                set_library(str(parent))
+            else:
+                add_extra_root(str(parent))
+        except (ValueError, OSError) as exc:
+            raise ValueError('无法登记游戏目录：请使用批量导入并选择游戏所在的文件夹') from exc
+    rel = folder.relative_to(next(r for r in library_roots() if r in folder.parents))
+    if rel.parts[0] in EXCLUDE_DIRS or rel.parts[0].startswith(EXCLUDE_PREFIX):
+        raise ValueError('这个目录被排除在游戏库之外')
+    if patch is None:
+        patch = {}
+    if not isinstance(patch, dict) or set(patch) - IMPORT_FIELDS:
+        raise ValueError('导入字段无效')
+    if cover is not None and (not isinstance(cover, str) or not cover):
+        raise ValueError('封面数据无效')
+    for k in ('title_cn', 'title_jp', 'dev', 'publisher', 'release', 'desc', 'notes'):
+        if k in patch and (not isinstance(patch[k], str) or len(patch[k]) > (4000 if k == 'desc' else 500)):
+            raise ValueError('字段格式错误: ' + k)
+    if 'title_cn' in patch and not patch['title_cn'].strip():
+        raise ValueError('请填写标题')
+    patch = json.loads(json.dumps(patch, ensure_ascii=False))
+    for k in ('title_cn', 'title_jp', 'dev', 'release', 'desc', 'notes'):
+        if k in patch:
+            patch[k] = patch[k].strip()
+    base_id = safe_id(folder.name)
+    cid = base_id
+    n = 2
+    while os.path.exists(card_path(cid)):
+        cid = f'{base_id}-{n}'
+        n += 1
+    base = {
+        'id': cid,
+        'title_cn': patch.get('title_cn') or info['title_cn'] or folder.name,
+        'title_jp': patch.get('title_jp', info['title_jp']),
+        'dev': '', 'publisher': '', 'release': '', 'platforms': [], 'genres': [],
+        'langs': [], 'rating': None, 'sales': None, 'desc': '', 'links': {},
+        'sources': [], 'assets': {'cover': '', 'shots': []},
+        'local_path': info['folder'], 'exe': info['exe'], 'size_mb': info['size_mb'],
+        'status': 'pending', 'notes': '',
+    }
+    save_card(base)
+    try:
+        remaining = {k: v for k, v in patch.items() if not (k == 'title_cn' and v == base['title_cn'])
+                     and not (k == 'title_jp' and v == base['title_jp'])}
+        if remaining or cover:
+            edit_card('edit', cid, remaining, manual=True, cover=cover)
+        cmd_export(None)
+    except Exception:
+        try:
+            os.remove(card_path(cid))
+        except OSError:
+            pass
+        raise
+    card = load_card(cid)
+    card['revision'] = catalog.revision(card)
+    return dict(id=cid, card=card, created=True)
 
 
 # ---------------- list ----------------
@@ -709,11 +930,17 @@ def cmd_group(a):
 
 
 def paths(item):
-    if not GAL:
+    roots = library_roots()
+    if not roots or not item.get('path'):
         return None,None
-    root = Path(GAL).resolve()
-    folder = Path(item.get('path') or '').resolve()
-    if not item.get("path") or root not in folder.parents or not folder.is_dir() or folder.relative_to(root).parts[0] in EXCLUDE_DIRS:
+    folder = Path(item['path']).resolve()
+    if not folder.is_dir():
+        return None,None
+    root = next((r for r in roots if r in folder.parents), None)
+    if root is None:
+        return None,None
+    rel = folder.relative_to(root)
+    if rel.parts[0] in EXCLUDE_DIRS or rel.parts[0].startswith(EXCLUDE_PREFIX):
         return None,None
     exe = (folder/(item.get('exe') or '')).resolve()
     valid = folder in exe.parents and exe.suffix.lower()=='.exe' and exe.is_file()

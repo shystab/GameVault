@@ -1,6 +1,7 @@
 """GameVault preview. Tauri hosts the UI, Python owns the local library."""
 import ctypes
 from ctypes import wintypes
+import json
 import sys
 import threading
 import traceback
@@ -8,7 +9,7 @@ import server
 import vault
 
 
-def select_folder():
+def select_folder(title='选择游戏库根目录'):
     # No paths or commands are accepted from the webview.
     class BrowseInfo(ctypes.Structure):
         _fields_ = [('owner', wintypes.HWND), ('root', ctypes.c_void_p),
@@ -20,7 +21,7 @@ def select_folder():
     ole.OleInitialize(None)
     shell.SHBrowseForFolderW.restype = ctypes.c_void_p
     display = ctypes.create_unicode_buffer(260)
-    info = BrowseInfo(None, None, ctypes.cast(display,wintypes.LPWSTR), '选择游戏库根目录', 0x41)
+    info = BrowseInfo(None, None, ctypes.cast(display,wintypes.LPWSTR), title, 0x41)
     item = ctypes.c_void_p(shell.SHBrowseForFolderW(ctypes.byref(info)))
     try:
         path = ctypes.create_unicode_buffer(260)
@@ -31,16 +32,50 @@ def select_folder():
         ole.OleUninitialize()
 
 
+def select_file(title='选择游戏可执行文件'):
+    class OpenFileName(ctypes.Structure):
+        _fields_ = [('lStructSize', wintypes.DWORD), ('hwndOwner', wintypes.HWND),
+                    ('hInstance', wintypes.HINSTANCE), ('lpstrFilter', wintypes.LPCWSTR),
+                    ('lpstrCustomFilter', wintypes.LPWSTR), ('nMaxCustFilter', wintypes.DWORD),
+                    ('nFilterIndex', wintypes.DWORD), ('lpstrFile', wintypes.LPWSTR),
+                    ('nMaxFile', wintypes.DWORD), ('lpstrFileTitle', wintypes.LPWSTR),
+                    ('nMaxFileTitle', wintypes.DWORD), ('lpstrInitialDir', wintypes.LPCWSTR),
+                    ('lpstrTitle', wintypes.LPCWSTR), ('Flags', wintypes.DWORD),
+                    ('nFileOffset', wintypes.WORD), ('nFileExtension', wintypes.WORD),
+                    ('lpstrDefExt', wintypes.LPCWSTR), ('lCustData', wintypes.LPARAM),
+                    ('lpfnHook', ctypes.c_void_p), ('lpTemplateName', wintypes.LPCWSTR),
+                    ('pvReserved', ctypes.c_void_p), ('dwReserved', wintypes.DWORD),
+                    ('FlagsEx', wintypes.DWORD)]
+    ole = ctypes.windll.ole32
+    ole.OleInitialize(None)
+    try:
+        buf = ctypes.create_unicode_buffer(32768)
+        filt = ctypes.create_unicode_buffer('可执行文件 (*.exe)\0*.exe\0所有文件 (*.*)\0*.*\0\0')
+        info = OpenFileName()
+        info.lStructSize = ctypes.sizeof(OpenFileName)
+        info.lpstrFilter = ctypes.cast(filt, wintypes.LPCWSTR)
+        info.nFilterIndex = 1
+        info.lpstrFile = ctypes.cast(buf, wintypes.LPWSTR)
+        info.nMaxFile = len(buf)
+        info.lpstrTitle = title
+        info.lpstrDefExt = 'exe'
+        info.Flags = 0x80000 | 0x1000 | 0x800 | 0x8 | 0x4
+        if ctypes.windll.comdlg32.GetOpenFileNameW(ctypes.byref(info)):
+            return buf.value
+    finally:
+        ole.OleUninitialize()
+
+
 class DesktopHandler(server.Handler):
     def do_POST(self):
-        if self.path not in ('/api/library','/api/ready','/api/bind','/api/window'):
+        if self.path not in ('/api/library','/api/ready','/api/bind','/api/window',
+                             '/api/import/pick','/api/import/scan','/api/import/probe','/api/import/confirm'):
             return super().do_POST()
         host = f'127.0.0.1:{self.server.server_port}'
         if (self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host or
                 self.headers.get_content_type()!='application/json'):
             return self.reply(403,dict(error='来源无效'))
         if self.path=='/api/window':
-            import json
             try:
                 size=int(self.headers.get('Content-Length',0))
                 if not 0<size<=128:
@@ -80,8 +115,43 @@ class DesktopHandler(server.Handler):
         try:
             if self.server.smoke:
                 raise ValueError('测试期间禁用扫描')
+            if self.path.startswith('/api/import/'):
+                def read_body(limit):
+                    length=int(self.headers.get('Content-Length',0))
+                    if not 0<length<=limit:
+                        raise ValueError('请求无效')
+                    data=json.loads(self.rfile.read(length))
+                    if not isinstance(data,dict):
+                        raise ValueError('请求无效')
+                    return data
+                if self.path=='/api/import/pick':
+                    mode=read_body(256).get('mode')
+                    if mode in ('root','folder'):
+                        path=select_folder('选择游戏库根目录（批量导入）' if mode=='root' else '选择游戏文件夹')
+                    elif mode=='exe':
+                        path=select_file('选择游戏可执行文件')
+                    else:
+                        raise ValueError('导入方式无效')
+                    return self.reply(200,dict(path=path or ''))
+                if self.path=='/api/import/scan':
+                    body=read_body(4096)
+                    with server.lock:
+                        result=vault.import_candidates(body.get('folder'))
+                    return self.reply(200,result)
+                if self.path=='/api/import/probe':
+                    body=read_body(4096)
+                    with server.lock:
+                        result=vault.probe_import_path(body.get('path'))
+                    return self.reply(200,result)
+                if self.path=='/api/import/confirm':
+                    body=read_body(12000000)
+                    if set(body)-{'path','root','patch','cover'}:
+                        raise ValueError('导入参数无效')
+                    with server.lock:
+                        result=vault.import_game(body.get('path'),root=body.get('root'),
+                                                 patch=body.get('patch'),cover=body.get('cover'))
+                    return self.reply(200,result)
             if self.path=='/api/bind':
-                import json
                 length=int(self.headers.get('Content-Length',0))
                 if not 0<length<=2048:
                     raise ValueError('请求无效')

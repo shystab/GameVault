@@ -717,3 +717,102 @@ header .shelfEntry:hover{color:var(--accent);background:#ffffff09;border-color:o
 .immersive:focus{outline:none}
 .immersiveTop{flex-wrap:nowrap}
 .immersiveCaption.immersive-next-enter-active,.immersiveCaption.immersive-next-leave-active,.immersiveCaption.immersive-prev-enter-active,.immersiveCaption.immersive-prev-leave-active{transition:transform .2s ease-out,opacity .18s ease-out}
+
+
+/* Sticky dialog headers so the close button stays reachable in short windows */
+.prefs>.prefsHead{position:sticky;top:0;z-index:4;background:oklch(0.205 0.011 75);margin:-22px -22px 14px;padding:16px 22px 12px;border-bottom:1px solid var(--line);border-radius:18px 18px 0 0}
+#editor form>.row:first-child{position:sticky;top:0;z-index:4;background:oklch(0.205 0.011 75);margin:-24px -28px 14px;padding:16px 28px 12px;border-bottom:1px solid var(--line)}
+.firmEditor form>.row:first-child{position:sticky;top:0;z-index:4;background:oklch(0.205 0.011 75);margin:-22px -22px 14px;padding:16px 22px 12px;border-bottom:1px solid var(--line);border-radius:18px 18px 0 0}
+@media(max-width:800px){#editor form>.row:first-child{margin:-14px -14px 12px;padding:14px 14px 10px}}
+.prefs ul{margin:8px 0 14px;padding-left:20px;color:var(--dim);font-size:13px;line-height:1.85}
+.prefs li{margin:4px 0}
+.prefs code{font:12px/1.5 Consolas,monospace;background:#ffffff0c;padding:1px 5px;border-radius:5px}
+.prefs .help>summary{font-size:14px;color:var(--ink);padding:4px 0}
+.prefs .help h3:first-child{margin-top:6px}
+
+/* Guided importer */
+dialog.importer{width:min(94vw,780px);max-height:90dvh;padding:0;display:none;flex-direction:column;overflow:hidden;background:oklch(0.205 0.011 75);border:1px solid #ffffff14}
+dialog.importer[open]{display:flex}
+.impHead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:20px 24px 14px;border-bottom:1px solid var(--line);flex:none}
+.impHead h2{font-size:22px;line-height:1.4}
+.impHead small{display:block;margin-top:3px;color:var(--dim);letter-spacing:0}
+.impClose{width:39px;height:39px;padding:0;display:grid;place-items:center;flex:none;border-radius:12px}
+.impClose svg{width:18px;height:18px}
+.impBody{padding:16px 24px 20px;overflow:auto;display:flex;flex-direction:column;min-height:0}
+.impLead{margin:0 0 14px;font-size:13px;line-height:1.7}
+.impChoices{display:grid;gap:10px}
+.impChoice{display:flex;align-items:center;gap:14px;text-align:left;width:100%;padding:14px 16px;border-radius:14px;background:#ffffff05;border:1px solid var(--line)}
+.impChoice:hover{background:#ffffff0b;color:inherit;border-color:#ffffff2b}
+.impChoice.primary{border-color:oklch(0.82 0.085 82 / .4);background:oklch(0.82 0.085 82 / .06)}
+.impChoice .impIcon{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:oklch(0.82 0.085 82 / .12);color:var(--accent);flex:none}
+.impChoice>span:nth-child(2){display:flex;flex-direction:column;gap:2px;min-width:0}
+.impChoice strong{font-size:15px;font-weight:650}
+.impChoice small{color:var(--dim);letter-spacing:0;font-size:12px}
+.impChoice>svg:last-child{margin-left:auto;color:var(--dim);width:17px;height:17px;flex:none}
+.impProgress{margin-bottom:14px;flex:none}
+.impProgressTop{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:8px;font-size:13px;color:var(--dim)}
+.impProgressTop b{color:var(--accent);font-variant-numeric:tabular-nums;font-weight:650}
+.impBar{height:4px;background:#ffffff10;border-radius:999px;overflow:hidden}
+.impBar i{display:block;height:100%;background:var(--accent);border-radius:inherit;transition:width .3s ease}
+.impCurrentName{display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:12px;color:var(--dim);min-width:0}
+.impCurrentName span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spin{width:16px;height:16px;flex:none;animation:spin 1s linear infinite;color:var(--accent)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.impSummary{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin-bottom:10px}
+.impSummary b{color:var(--ink);font-variant-numeric:tabular-nums}
+.impCheck{margin-left:auto;display:flex;gap:6px}
+.impCheck button{padding:4px 10px;font-size:12px;border-radius:8px}
+.impRows{display:grid;gap:6px;margin:4px 0;max-height:min(340px,44dvh);overflow:auto;padding-right:4px}
+.impRow,.impRow:has(:checked){display:flex;align-items:center;gap:12px;padding:10px 12px;margin:0;border:1px solid var(--line);border-radius:11px;background:#ffffff04;color:var(--ink);font-size:14px;cursor:default;min-width:0}
+label.impRow{cursor:pointer}
+label.impRow:hover{background:#ffffff08}
+.impRow.picked{border-color:oklch(0.82 0.085 82 / .42);background:oklch(0.82 0.085 82 / .055)}
+.impRow.existing,.impRow.error{opacity:.6}
+.impRow input[type=checkbox]{width:17px;height:17px;flex:none;margin:0;padding:0;accent-color:var(--accent)}
+.impRowMain{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.impRowMain strong{font-weight:600;overflow-wrap:anywhere;font-size:14px}
+.impRowMain small{color:var(--dim);font-size:12px;letter-spacing:0;overflow-wrap:anywhere}
+.impRowMain .impPath{opacity:.62}
+.impBadge{font-size:11px;padding:3px 8px;border-radius:999px;background:#ffffff10;color:var(--dim);flex:none;white-space:nowrap}
+.impBadge.warn{color:#ffbbb7;background:#ff6b6b1a}
+.impGameMeta{display:flex;flex-direction:column;gap:2px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:#ffffff05;margin-bottom:14px;flex:none}
+.impGameMeta strong{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.impGameMeta small{color:var(--dim);letter-spacing:0;overflow-wrap:anywhere}
+.impForm{display:grid;grid-template-columns:176px minmax(0,1fr);gap:22px;align-items:start}
+.impCover{display:flex;flex-direction:column;align-items:stretch;gap:8px;text-align:center}
+.impPreview{aspect-ratio:4/5;max-height:236px;width:100%;border-radius:12px;overflow:hidden;background:#101015;border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;color:var(--dim);font-size:12px}
+.impPreview img{width:100%;height:100%;object-fit:cover}
+.impPreview svg{width:24px;height:24px;opacity:.7}
+.impCoverBtn{width:100%;padding:8px 10px;font-size:13px}
+.impCover .impClear{width:100%;padding:5px 10px;font-size:12px;border-color:transparent;background:none;color:var(--dim)}
+.impCover small{letter-spacing:0;font-size:11px}
+.impFile{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.impFields{display:grid;grid-template-columns:1fr 1fr;gap:11px 14px;min-width:0}
+.impFields label{display:flex;flex-direction:column;gap:5px;margin:0;padding:0;background:none;border-radius:0;font-size:12px;color:var(--dim);min-width:0}
+.impFields label:has(:focus){color:var(--accent)}
+.impFields .wide{grid-column:1/-1}
+.impFields input,.impFields textarea{display:block;width:100%;margin:0;padding:9px 11px;border-radius:9px;background:#101118;color:var(--ink);font-size:14px;resize:vertical}
+.impFields textarea{min-height:0;line-height:1.65}
+.impError{margin:12px 0 0;padding:9px 12px;border:1px solid #ff6b6b33;border-radius:10px;background:#ff6b6b12;color:#ffbbb7;font-size:13px;line-height:1.6}
+.impFoot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);flex:none}
+.impFoot .impSpacer{margin-left:auto}
+.impFoot .impGhost{background:none;border-color:transparent;color:var(--dim)}
+.impDone{text-align:center;padding:18px 0 4px}
+.impDoneIcon{display:inline-grid;place-items:center;width:58px;height:58px;border-radius:50%;background:oklch(0.82 0.085 82 / .14);color:var(--accent);margin-bottom:12px}
+.impDoneIcon svg{width:28px;height:28px}
+.impDone h3{margin:0 0 8px}
+.impDone p{max-width:440px;margin:0 auto}
+@media(max-width:640px){
+  .impHead,.impBody{padding-inline:16px}
+  .impForm{grid-template-columns:1fr}
+  .impCover{width:min(180px,100%);margin:0 auto}
+  .impFields{grid-template-columns:1fr}
+  .impFields .wide{grid-column:auto}
+}
+@media(prefers-reduced-motion:reduce){.impBar i{transition:none}.spin{animation:none}}
+
+
+/* Keep importer actions reachable in short windows */
+.importer .impBody{padding-bottom:20px}
+.importer .impFoot{position:sticky;bottom:-20px;z-index:3;background:oklch(0.205 0.011 75);margin:16px -24px -20px;padding:12px 24px 20px;border-top:1px solid var(--line)}
+@media(max-width:640px){.importer .impFoot{margin-inline:-16px;padding-inline:16px}}

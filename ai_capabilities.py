@@ -256,7 +256,10 @@ class CapabilityDispatcher:
         module = getattr(self, attr)
         if module is not None:
             return module
-        tools = Path(__file__).resolve().parent / "tools"
+        candidates = [Path(self.vault.BASE) / "tools",
+                      Path(__file__).resolve().parent / "tools",
+                      Path(sys.executable).resolve().parent / "tools"]
+        tools = next((p for p in candidates if (p / filename).is_file()), candidates[1])
         if str(tools) not in sys.path:
             sys.path.insert(0, str(tools))
         name = "assistant_" + attr + "_" + uuid.uuid4().hex

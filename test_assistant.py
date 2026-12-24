@@ -711,6 +711,60 @@ def config_validation():
     print("Assistant config validation OK")
 
 
+def web_tools():
+    import assistant_web
+    sample_bing = ('<li class="b_algo"><h2><a href="https://zzz.mihoyo.com/main/">绝区零官网</a></h2>'
+                   '<p>米哈游都市动作冒险游戏</p></li>'
+                   '<li class="b_algo"><h2><a href="https://ys.mihoyo.com/">原神官网</a></h2>'
+                   '<p>开放世界冒险 RPG</p></li>')
+    rows = assistant_web.parse_bing(sample_bing, 5)
+    assert rows[0]["url"] == "https://zzz.mihoyo.com/main/" and "绝区零" in rows[0]["title"]
+    assert len(rows) == 2
+    page = ('<html><head><title>绝区零官网</title>'
+            '<meta property="og:title" content="绝区零">'
+            '<meta property="og:description" content="都市动作冒险游戏">'
+            '<meta property="og:image" content="/cover.png"></head>'
+            '<body><script>bad()</script><p>欢迎来到新艾利都</p><img src="/logo.png"></body></html>')
+    parser = assistant_web._PageParser(); parser.feed(page)
+    assert parser.finish() == "欢迎来到新艾利都"
+    # Loopback is blocked unless explicitly enabled for tests.
+    os.environ.pop("GAMEVAULT_WEB_ALLOW_LOCAL", None)
+    try:
+        assistant_web._check_public_url("http://127.0.0.1:1/page")
+        raise AssertionError("loopback accepted")
+    except ValueError:
+        pass
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args): pass
+        def do_GET(self):
+            body = (sample_bing if self.path.startswith("/search") else page).encode("utf-8")
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    old_bing, old_duck = assistant_web.BING_URL, assistant_web.DUCK_URL
+    os.environ["GAMEVAULT_WEB_ALLOW_LOCAL"] = "1"
+    try:
+        base = "http://127.0.0.1:%d" % http.server_port
+        assistant_web.BING_URL = base + "/search"
+        assistant_web.DUCK_URL = base + "/search"
+        found = assistant_web.search("绝区零 官网", 3)
+        assert found and found[0]["url"].startswith("https://zzz.mihoyo.com")
+        fetched = assistant_web.fetch(base + "/page", 1000)
+        assert fetched["title"] == "绝区零" and fetched["description"] == "都市动作冒险游戏"
+        assert fetched["image"] == base + "/cover.png" and "新艾利都" in fetched["text"]
+        assert "bad()" not in fetched["text"]
+    finally:
+        os.environ.pop("GAMEVAULT_WEB_ALLOW_LOCAL", None)
+        assistant_web.BING_URL, assistant_web.DUCK_URL = old_bing, old_duck
+        http.shutdown(); http.server_close()
+    names = [tool.name for tool in assistant._build_tools({"current_job": None})]
+    assert "web_search" in names and "web_fetch" in names and "find_game" in names
+    assert not any(name in names for name in ("shell", "read_file"))
+    print("Assistant web tools OK")
+
+
 def check():
     main_flow()
     stop_retry_and_unknown()
@@ -720,6 +774,7 @@ def check():
     bulk_overwrite_confirmation()
     sessions_and_scope()
     config_validation()
+    web_tools()
     print("Assistant tests OK")
 
 

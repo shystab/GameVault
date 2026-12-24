@@ -13,7 +13,7 @@ TAURI = '--legacy' not in sys.argv
 APP = WORK/('tauri' if TAURI else 'out')/'GameVault'
 FILES = [
     'SKILL.md','AGENT.md','LICENSE','README.md','CONTRIBUTING.md','docs/DEVELOPMENT.md','docs/screenshots/detail.jpg','docs/screenshots/immersive.jpg','requirements.txt','requirements-desktop.txt',
-    'vault.py','catalog.py','versions.py','server.py','mcp_server.py','assistant.py','ai_capabilities.py','assistant_bridge.py','desktop.py','tauri_desktop.py','tauri.conf.json','gamevault.ico',
+    'vault.py','catalog.py','versions.py','server.py','mcp_server.py','assistant.py','assistant_web.py','ai_capabilities.py','assistant_bridge.py','desktop.py','tauri_desktop.py','tauri.conf.json','gamevault.ico',
     'test_api.py','test_mcp.py','test_catalog.py','test_skill.py','test_ui.py','test_portable.py','test_assistant.py','test_assistant_api.py','test_assistant_ui.py','release.py','GameVault.bat','打开卡片墙.bat',
     'ui/NOTICES.txt','ui/index.html','ui/editor.js','ui/style.css','ui/app.js',
     'notices/AGENT-RUNTIME.txt','notices/smolagents/LICENSE','notices/litellm/LICENSE',

@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 import requests
 
 import ai_capabilities
+import assistant_web
 import vault
 
 try:
@@ -35,17 +36,46 @@ except ImportError:
 MAX_MESSAGE_CHARS = 12000
 MAX_RESULT_CHARS = 30000
 MAX_STEP_DATA_CHARS = 12000
-MAX_STEPS = 12
+MAX_STEPS = 20
 SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
-SYSTEM_PROMPT = """你是 GameVault 的内置资料整理助手。按用户指定范围工作，使用中文回答。
-工作流程：先识别本地作品，再查询官方线索，确认后导入，随后补充有依据的资料和封面，最后生成缺口报告。
-不得编造事实、来源、ID、日期或厂商；证据不足就明确保留缺口。DLsite/Steam 结果只是线索，同名不等于同一作品。
-只能在 Vault 名片和允许的资料库区域写入，绝不写入游戏目录，绝不启动游戏或其他程序。
-不得读写任意文件，不得使用 shell，不得归档、恢复、删除名片或分组，不得自动贡献公共线索。
-名片编辑仅限单卡；同一任务覆盖第二张不同名片的已有资料时必须等待用户批准。普通单卡覆盖依照用户选择执行。
-批量导入必须等待用户明确批准。创建或导入后说明可通过本次任务撤销，撤销仅归档新卡，不删除游戏文件。
-每次工具失败后根据可见错误调整，不要反复尝试被禁止的工具。完成时调用 final_answer，简要列出改动与剩余缺口。"""
+SYSTEM_PROMPT = """你是 GameVault 的内置收藏整理助手。按用户指定的目录或收藏范围工作，使用中文。
+
+工作方式：
+- 先识别游戏：可以先用模型常识判断标题、别名、厂商（标为待核实），但不要凭空编造简介、日期、来源链接或评分；随后用 find_game、web_search、web_fetch 核实官方信息与封面。
+- 对普通单机或启动器游戏（如原神、绝区零、星布谷地），直接搜索官网/官方商店页并读取页面，不要把 DLsite/Steam 或 GameLookup 当作唯一来源；网页读取结果是证据，写入资料时附上官方来源。
+- 查到官网后用 web_fetch 读取标题、简介、官方图（image/images）和正文；封面优先使用官方页面给出的图片 URL，通过 vault_card 的 patch._assets.cover 写入。
+- 如果目录里没有用户提到的游戏、名称不确定、或需要决定是否导入多个/是否覆盖已有资料，调用 final_answer 直接向用户说明并询问，不要猜着做完。
+- 工具失败时换一种方式或告诉用户卡在哪一步，不要反复调用同一个报错工具。
+
+安全边界：
+- 只能在 Vault 名片和允许的资料库区域写入；不写游戏目录，不启动游戏或其他程序。
+- 没有 shell、任意文件读写、归档/恢复/删除；不自动贡献公共线索。
+- 名片编辑仅限单卡；同一任务覆盖第二张不同名片的已有资料时必须等待用户批准。
+- 批量导入必须等待用户明确批准。撤销本次任务只归档新建名片，不删除游戏或图片文件。
+
+给用户的最终回答（非常重要）：
+- 用自然、简短的口语化中文，通常 2～3 句；只写“做了什么 / 发现了什么 / 还缺什么 / 需要用户决定什么”。
+- 绝对不要输出字段名、英文状态（needs-review 等）、JSON、revision、内部 ID、工具名、原始报错或“支持语言/评分/来源出处/类型/发售日期”这类后台清单；界面会单独显示步骤详情和名片。
+- 即使被问“还缺什么”，也只挑 1～3 项用户能看懂的内容说，例如：“《绝区零》目前只有名称和厂商，简介和封面还没补；要我查官网补上吗？”不要念“待核实状态/来源出处”等词。
+- 不要向用户炫耀工具调用过程；只说结果和下一步。例如：“已导入《绝区零》，并补上了官网、简介和封面；《星布谷地》也找到了，要我一起导入吗？”
+- 找不到原神时直接说：“这个目录里只有绝区零和星布谷地，没有原神。”
+- 完成时调用 final_answer 给出这段简短回复。"""
+
+WEB_TOOL_DEFS = [
+    {"name": "web_search",
+     "description": "搜索公网网页，返回标题、网址和摘要。用于查找游戏官网、官方商店页、新闻或资料核实；搜索词用中文或游戏名即可。",
+     "inputSchema": {"type": "object", "properties": {
+         "query": {"type": "string", "description": "搜索关键词，如“绝区零 官网”"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 8, "description": "返回结果数量，默认 5"}},
+         "required": ["query"], "additionalProperties": False}},
+    {"name": "web_fetch",
+     "description": "读取一个公网 http/https 网页，返回标题、简介、官方图/图片 URL、站点名和正文摘要。用于读取游戏官网、商店页或官方公告，作为资料与封面来源。",
+     "inputSchema": {"type": "object", "properties": {
+         "url": {"type": "string", "description": "要读取的公网网页地址"},
+         "max_chars": {"type": "integer", "minimum": 500, "maximum": 8000, "description": "正文最大字符数，默认 4000"}},
+         "required": ["url"], "additionalProperties": False}},
+]
 
 LABELS = {
     "find_game": "查询作品线索", "dlsite_probe": "读取 DLsite 线索",
@@ -57,6 +87,7 @@ LABELS = {
     "vault_studio": "整理厂商资料", "vault_group": "整理分组",
     "card_alias_resolve": "解析名片别名", "import_scan": "扫描导入候选",
     "import_probe": "探测导入路径", "import_confirm": "确认导入",
+    "web_search": "搜索网页", "web_fetch": "读取网页",
 }
 
 _config_lock = threading.RLock()
@@ -411,6 +442,8 @@ def _summary(result):
     if isinstance(result, dict):
         if "ids" in result:
             return "已创建 " + str(result.get("count", len(result["ids"]))) + " 张名片: " + ", ".join(result["ids"][:8])
+        if "final_url" in result and "title" in result:
+            return "已读取：" + (str(result.get("title") or result.get("final_url"))[:60])
         if "id" in result:
             return "名片 " + str(result["id"]) + ("（预览）" if result.get("dry_run") else "已完成")
         if "total" in result:
@@ -418,6 +451,8 @@ def _summary(result):
         if "count" in result:
             return "共 " + str(result["count"]) + " 项"
     if isinstance(result, list):
+        if result and isinstance(result[0], dict) and "url" in result[0] and "title" in result[0]:
+            return "找到 " + str(len(result)) + " 条网页结果"
         return "返回 " + str(len(result)) + " 项"
     return json.dumps(result, ensure_ascii=False, default=str)[:300]
 
@@ -467,13 +502,30 @@ def _execute_tool(job, name, args):
     step = _step(job, name, args)
     _check_stop(job)
     try:
-        allow_batch = False
-        while True:
-            try:
-                result = dispatcher.dispatch(name, args, job_id=job["id"], allow_batch=allow_batch)
-                break
-            except ai_capabilities.ConfirmationRequired as exc:
-                allow_batch = _wait_confirmation(job, step, name, exc)
+        if name == "web_search":
+            query = args.get("query")
+            limit = args.get("limit", 5)
+            if not isinstance(query, str) or not query.strip():
+                raise ValueError("搜索词不能为空")
+            if type(limit) is not int:
+                raise ValueError("limit 必须是整数")
+            result = assistant_web.search(query.strip(), limit)
+        elif name == "web_fetch":
+            url = args.get("url")
+            max_chars = args.get("max_chars", 4000)
+            if not isinstance(url, str) or not url.strip():
+                raise ValueError("网址不能为空")
+            if type(max_chars) is not int:
+                raise ValueError("max_chars 必须是整数")
+            result = assistant_web.fetch(url.strip(), max_chars)
+        else:
+            allow_batch = False
+            while True:
+                try:
+                    result = dispatcher.dispatch(name, args, job_id=job["id"], allow_batch=allow_batch)
+                    break
+                except ai_capabilities.ConfirmationRequired as exc:
+                    allow_batch = _wait_confirmation(job, step, name, exc)
         _check_stop(job)
     except InterruptedError as exc:
         job["_interrupt_error"] = str(exc)
@@ -485,6 +537,10 @@ def _execute_tool(job, name, args):
         _finish_step(job, step, "error", message, result)
         return _tool_json(result)
     summary = _summary(result)
+    if name == "import_scan" and isinstance(result, dict):
+        summary = "发现 " + str(result.get("total", 0)) + " 个游戏文件夹"
+    elif name == "import_probe" and isinstance(result, dict):
+        summary = ("主程序：" + result.get("exe_name", "")) if result.get("exe_name") else "未发现主程序"
     _finish_step(job, step, "success", summary, result)
     changed = name in ai_capabilities.MUTATING_TOOLS
     if isinstance(result, dict):
@@ -507,7 +563,7 @@ def _build_tools(runtime):
     if Tool is None:
         raise RuntimeError("smolagents 运行时尚未安装")
     tools = []
-    for definition in ai_capabilities.TOOL_DEFS:
+    for definition in list(ai_capabilities.TOOL_DEFS) + WEB_TOOL_DEFS:
         name = definition["name"]
         schema = definition["inputSchema"]
         required = set(schema.get("required", []))
@@ -529,7 +585,7 @@ def _build_tools(runtime):
                 _runtime["agent"].interrupt()
                 raise
 
-        tools.append(type("Vault_" + name, (Tool,), {
+        tools.append(type("Agent_" + name, (Tool,), {
             "name": name, "description": definition["description"], "inputs": inputs,
             "output_type": "string", "skip_forward_signature_validation": True,
             "forward": forward,
@@ -573,7 +629,7 @@ def _record_rejected_tool_calls(runtime, memory_step, agent):
 
 def _create_runtime(session_id, cfg):
     model_args = {"model_id": _normalize_model(cfg["model"], cfg["base_url"]),
-                  "api_key": cfg["api_key"], "timeout": 90, "retry": False}
+                  "api_key": cfg["api_key"], "timeout": 45, "retry": False}
     if cfg["base_url"]:
         model_args["api_base"] = cfg["base_url"]
     try:

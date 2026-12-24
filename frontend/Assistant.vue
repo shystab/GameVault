@@ -8,7 +8,7 @@ type Message={role:string,content:string}
 type Job={
   id:string,session_id:string,status:string,messages:Message[],steps:Step[],error:string|null,
   changed:{label:string,summary:string}[],confirmation:null|{summary:string,details?:Record<string,unknown>},
-  retry_of:string|null
+  retry_of:string|null,created_at?:string
 }
 type Status={configured:boolean,has_key:boolean,base_url:string,model:string,runtime?:{name:string,version:string|null,available:boolean}}
 const props=defineProps<{desktop:boolean,count:number}>()
@@ -33,14 +33,26 @@ let historyIndex=0
 let timer:ReturnType<typeof setTimeout>|null=null
 let polling=''
 const commands=['/import','/scan','/missing','/undo','/clear','/model','/help']
-const sessionId=localStorage.aiTerminalSession||(crypto.randomUUID())
-localStorage.aiTerminalSession=sessionId
+const sessionId=ref(localStorage.aiTerminalSession||crypto.randomUUID())
+localStorage.aiTerminalSession=sessionId.value
 try{scope.value=JSON.parse(localStorage.aiTerminalScope||'null')}catch{scope.value=null}
 try{history.value=JSON.parse(localStorage.aiTerminalHistory||'[]')}catch{history.value=[]}
 historyIndex=history.value.length
 
 const current=computed(()=>jobs.value.at(-1)||null)
 const visibleJobs=computed(()=>jobs.value.slice(hiddenJobCount.value))
+function cacheKey(){return 'aiTerminalJobs:'+sessionId.value}
+function readCache():Job[]{
+  try{
+    const rows=JSON.parse(localStorage.getItem(cacheKey())||'[]')
+    if(!Array.isArray(rows))return []
+    return rows.filter(x=>x&&typeof x.id==='string').map((x:Job)=>['queued','running','needs_confirmation'].includes(x.status)
+      ? {...x,status:'stopped',error:'应用已重启，任务已中断',confirmation:null}:x)
+  }catch{return[]}
+}
+function writeCache(){
+  try{localStorage.setItem(cacheKey(),JSON.stringify(visibleJobs.value.slice(-12)))}catch{}
+}
 const active=computed(()=>!!current.value&&['queued','running','needs_confirmation'].includes(current.value.status))
 const scopeLabel=computed(()=>scope.value?({root:'批量根目录',folder:'游戏目录',exe:'EXE 主程序'}[scope.value.kind]+' · '+scope.value.path):'当前收藏')
 
@@ -58,10 +70,15 @@ async function loadStatus(){
 }
 async function restore(){
   try{
-    const data=await api('session?id='+encodeURIComponent(sessionId)) as {jobs:Job[]}
-    jobs.value=data.jobs||[]
+    let serverJobs:Job[]=[]
+    try{serverJobs=(await api('session?id='+encodeURIComponent(sessionId.value)) as {jobs:Job[]}).jobs||[]}catch{}
+    const cached=readCache()
+    const merged=[...cached.filter(c=>!serverJobs.some(s=>s.id===c.id)),...serverJobs]
+      .sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||'')))
+    jobs.value=merged.slice(-12)
     hiddenJobCount.value=Math.min(hiddenJobCount.value,jobs.value.length)
     if(current.value&&['queued','running','needs_confirmation'].includes(current.value.status))poll(current.value.id)
+    writeCache()
     await scroll()
   }catch(e){error.value=(e as Error).message}
 }
@@ -73,6 +90,7 @@ function upsert(next:Job){
   const index=jobs.value.findIndex(row=>row.id===next.id)
   if(index<0)jobs.value.push(next)
   else jobs.value[index]=next
+  writeCache()
 }
 async function poll(id:string){
   if(timer)clearTimeout(timer)
@@ -116,11 +134,22 @@ async function execute(raw:string){
   const message=commandText(raw)||raw
   busy.value=true;error.value='';notice.value='';helpVisible.value=false
   try{
-    const id=await api('run',{message,session_id:sessionId,scope:scope.value}) as string
+    const id=await api('run',{message,session_id:sessionId.value,scope:scope.value}) as string
     await restore()
     await poll(id)
   }catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
+}
+async function quick(command:string){
+  if(!status.value.configured||active.value||busy.value)return
+  if(['/import','/scan'].includes(command)&&!scope.value){notice.value='请先使用上方按钮选择目录或 EXE。';return}
+  draft.value=''
+  await execute(command)
+}
+function newSession(){
+  if(active.value||busy.value)return
+  sessionId.value=crypto.randomUUID();localStorage.aiTerminalSession=sessionId.value
+  jobs.value=[];hiddenJobCount.value=0;notice.value='已开始新会话';error.value='';helpVisible.value=false;finishedChanged.value=false
 }
 async function send(){
   const raw=draft.value.trim()
@@ -257,8 +286,8 @@ defineExpose({open})
       <template v-for="jobItem in visibleJobs" :key="jobItem.id">
         <div v-for="(message,index) in jobItem.messages.filter(row=>row.role==='user')" :key="'u'+index" class="termUser"><span>›</span><pre>{{message.content}}</pre></div>
         <details v-for="(step,index) in jobItem.steps" :key="jobItem.id+'s'+index" class="termStep" :class="step.status">
-          <summary><span class="termGlyph">{{step.status==='success'?'✓':step.status==='error'?'✗':step.status==='waiting'?'!':'●'}}</span><b>{{step.label}}</b><code>{{step.name}}</code><small>{{step.summary}}</small></summary>
-          <div class="termDetail"><label>ARGUMENTS</label><pre>{{format(step.arguments)}}</pre><label>RESULT</label><pre>{{format(step.result)}}</pre></div>
+          <summary><span class="termGlyph">{{step.status==='success'?'✓':step.status==='error'?'✗':step.status==='waiting'?'!':'●'}}</span><b>{{step.label}}</b><small>{{step.summary}}</small></summary>
+          <div class="termDetail"><label>工具</label><pre>{{step.name}}</pre><label>调用参数</label><pre>{{format(step.arguments)}}</pre><label>返回结果</label><pre>{{format(step.result)}}</pre></div>
         </details>
         <div v-if="jobItem.status==='needs_confirmation'&&jobItem.confirmation" class="termConfirm" role="alert">
           <strong>需要确认 [Y/n]</strong>
@@ -282,6 +311,12 @@ defineExpose({open})
       <p v-if="error" class="termError" role="alert">✗ {{error}}</p>
     </section>
 
+    <div class="termQuick">
+      <button type="button" :disabled="!status.configured||active||busy" @click="quick('/scan')">扫描当前目录</button>
+      <button type="button" :disabled="!status.configured||active||busy" @click="quick('/import')">导入并补全</button>
+      <button type="button" :disabled="!status.configured||active||busy" @click="quick('/missing')">检查缺口</button>
+      <button type="button" :disabled="active||busy" @click="newSession">新会话</button>
+    </div>
     <div class="termComposer">
       <div class="termInput"><span>›</span><textarea ref="input" v-model="draft" rows="1" maxlength="12000" :disabled="!status.configured||active||busy" aria-label="任务终端输入" placeholder="输入任务或 / 命令…" @keydown="onKeydown"/><i class="termCursor"/></div>
       <div class="termHints"><span>Enter 发送 · Shift+Enter 换行 · Ctrl+C 停止 · ↑↓ 历史 · Ctrl+L 清屏 · Tab 补全</span><button v-if="active" type="button" :disabled="busy" @click="stop"><Square/>停止</button><button v-else type="button" :disabled="!draft.trim()||busy||!status.configured" @click="send">执行<Check/></button></div>

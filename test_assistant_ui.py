@@ -184,8 +184,8 @@ def check():
                     js("document.querySelector('.termStep summary').click()")
                     wait("document.querySelector('.termStep').open")
                     assert 'vault_missing' in js("document.querySelector('.termStep').textContent")
-                    assert 'ARGUMENTS' in js("document.querySelector('.termDetail').textContent")
-                    assert 'RESULT' in js("document.querySelector('.termDetail').textContent")
+                    assert '调用参数' in js("document.querySelector('.termDetail').textContent")
+                    assert '返回结果' in js("document.querySelector('.termDetail').textContent")
 
                     # Closing and reopening restores the recent task from the same session.
                     js("document.querySelector('[aria-label=关闭任务终端]').click()")

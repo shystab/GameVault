@@ -7,12 +7,15 @@ import os
 import sys
 import json
 import subprocess, re, vault
+import assistant
 from pathlib import Path
 import uuid
 
 import argparse
 import threading
 lock = threading.Lock()
+# Assistant writes share the same lock as manual desktop edits.
+assistant.dispatcher._lock = lock
 import webbrowser
 import urllib.parse
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -44,6 +47,20 @@ class Handler(SimpleHTTPRequestHandler):
         if parsed.path=='/api/mcp-config':
             return self.reply(200,dict(mcpServers=dict(gamevault=dict(
                 command='python',args=[str(vault.BASE/'mcp_server.py')]))))
+        if parsed.path=='/api/assistant/status':
+            return self.reply(200,assistant.status())
+        if parsed.path=='/api/assistant/job':
+            job_id=urllib.parse.parse_qs(parsed.query).get('id',[''])[0]
+            try:
+                return self.reply(200,assistant.get(job_id))
+            except KeyError:
+                return self.reply(404,dict(error='任务不存在'))
+        if parsed.path=='/api/assistant/session':
+            session_id=urllib.parse.parse_qs(parsed.query).get('id',[''])[0]
+            try:
+                return self.reply(200,assistant.get_session(session_id))
+            except ValueError as e:
+                return self.reply(400,dict(error=str(e)))
         if parsed.path=='/api/notes':
             return self.reply(200,notes())
         if re.fullmatch('/api/(cards|studios|series|groups|meta)',parsed.path):
@@ -75,12 +92,36 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(403,dict(error='来源无效'))
         try:
             size = int(self.headers.get('Content-Length',0))
-            if self.headers.get_content_type()!='application/json' or not 0<size<=(12000000 if self.path in ("/api/card","/api/studio") else 8192):
+            limit = 12000000 if self.path in ('/api/card','/api/studio') else (16384 if self.path.startswith('/api/assistant/') else 8192)
+            if self.headers.get_content_type()!='application/json' or not 0<size<=limit:
                 raise ValueError('请求格式错误')
             body = json.loads(self.rfile.read(size))
             if not isinstance(body,dict):
                 raise ValueError('需要 JSON 对象')
-            if self.path=='/api/groups' and body.get('action')!='list':
+            if self.path.startswith('/api/assistant/'):
+                if self.headers.get('Origin')!='http://'+host:
+                    return self.reply(403,dict(error='来源无效'))
+                action=self.path.removeprefix('/api/assistant/')
+                if action=='config':
+                    if set(body)-{'base_url','model','api_key','clear'}:
+                        raise ValueError('配置参数无效')
+                    result=assistant.configure(body)
+                elif action=='run':
+                    if 'message' not in body or set(body)-{'message','session_id','scope'}:
+                        raise ValueError('对话参数无效')
+                    result=assistant.run(body.get('message'),session_id=body.get('session_id','default'),
+                                         scope=body.get('scope'))
+                elif action in ('stop','retry','undo'):
+                    if set(body)!={'id'}:
+                        raise ValueError('任务参数无效')
+                    result=getattr(assistant,action)(body.get('id'))
+                elif action=='confirm':
+                    if set(body)!={'id','approved'}:
+                        raise ValueError('确认参数无效')
+                    result=assistant.confirm(body.get('id'),body.get('approved'))
+                else:
+                    return self.reply(404,dict(error='未知助手接口'))
+            elif self.path=='/api/groups' and body.get('action')!='list':
                 with lock:
                     result = vault.change(**body)
             elif self.path=='/api/clue':
@@ -105,7 +146,7 @@ class Handler(SimpleHTTPRequestHandler):
                 result = launch(**body)
             else:
                 return self.reply(404,dict(error='未知接口'))
-        except (ValueError,TypeError,OSError,RuntimeError) as e:
+        except (ValueError,TypeError,OSError,RuntimeError,KeyError) as e:
             return self.reply(400,dict(error=str(e)))
         self.reply(200,result)
 

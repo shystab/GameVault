@@ -1,10 +1,26 @@
-import json, tempfile, threading, requests
+import json, os, shutil, tempfile, threading, requests
 from contextlib import ExitStack
 from unittest.mock import patch
-import server, vault
 from pathlib import Path
 
+# Never read or mutate the owner's actual collection during API tests.
+_BOOTSTRAP=tempfile.TemporaryDirectory(prefix='.api-bootstrap-',dir=str(Path(__file__).resolve().parent))
+os.environ['GAMEVAULT_VAULT_BASE']=_BOOTSTRAP.name
+import server, vault
+
 def test_api():
+    vault.ensure_dirs()
+    library=Path(vault.BASE)/'fixture-library'
+    folder=library/'虚构游戏'
+    folder.mkdir(parents=True)
+    (folder/'demo.exe').write_bytes(b'fixture')
+    vault.GAL=str(library)
+    vault.write(vault.CONFIG,{'games_dir':str(library),'extra_roots':[str(library)]})
+    vault.edit_card('create',patch={'title_cn':'API 虚构作品'},manual=True,
+                    binding={'path':str(folder),'exe':'demo.exe','size_mb':0.0})
+    vault.cmd_export(None)
+    for name in ('index.html','app.js','editor.js','style.css'):
+        shutil.copy(Path(__file__).resolve().parent/'ui'/name,Path(vault.BASE)/'ui'/name)
     http = server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler)
     threading.Thread(target=http.serve_forever,daemon=True).start()
     url = 'http://127.0.0.1:'+str(http.server_port)
@@ -113,7 +129,7 @@ def test_import_api():
     client.trust_env=False
     def post(endpoint,headers=None,**body):
         return client.post(url+'/api/import/'+endpoint,json=body,headers=headers)
-    games=tempfile.TemporaryDirectory(prefix='gv-import-')
+    games=tempfile.TemporaryDirectory(prefix='.gv-import-',dir=vault.BASE)
     try:
         with tempfile.TemporaryDirectory(dir=vault.BASE) as tmp,ExitStack() as stack:
             root=Path(tmp)

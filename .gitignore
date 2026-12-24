@@ -9,7 +9,10 @@ ui/*.json
 notes.private.json
 .pack/
 dist/
+.venv/
 config.local.json
+ai.private*
+ai-undo.private*
 GameVault.exe
 _internal/
 .webview/

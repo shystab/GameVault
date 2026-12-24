@@ -13,9 +13,10 @@ TAURI = '--legacy' not in sys.argv
 APP = WORK/('tauri' if TAURI else 'out')/'GameVault'
 FILES = [
     'SKILL.md','AGENT.md','LICENSE','README.md','CONTRIBUTING.md','docs/DEVELOPMENT.md','docs/screenshots/detail.jpg','docs/screenshots/immersive.jpg','requirements.txt','requirements-desktop.txt',
-    'vault.py','catalog.py','versions.py','server.py','mcp_server.py','desktop.py','tauri_desktop.py','tauri.conf.json','gamevault.ico',
-    'test_api.py','test_mcp.py','test_catalog.py','test_skill.py','test_ui.py','test_portable.py','release.py','GameVault.bat','打开卡片墙.bat',
+    'vault.py','catalog.py','versions.py','server.py','mcp_server.py','assistant.py','ai_capabilities.py','assistant_bridge.py','desktop.py','tauri_desktop.py','tauri.conf.json','gamevault.ico',
+    'test_api.py','test_mcp.py','test_catalog.py','test_skill.py','test_ui.py','test_portable.py','test_assistant.py','test_assistant_api.py','test_assistant_ui.py','release.py','GameVault.bat','打开卡片墙.bat',
     'ui/NOTICES.txt','ui/index.html','ui/editor.js','ui/style.css','ui/app.js',
+    'notices/AGENT-RUNTIME.txt','notices/smolagents/LICENSE','notices/litellm/LICENSE',
     'tools/net.py','tools/find.py','tools/lookup.py','tools/steam_probe.py','tools/dlsite_probe.py',
     'lookup/README.md','lookup/SCHEMA.md','lookup/.template.json','lookup/sources.json',
     '.github/workflows/validate.yml',
@@ -28,6 +29,8 @@ def build(tauri=False):
         '--name','GameVault','--icon',str(ROOT/'gamevault.ico'),'--specpath',str(WORK),
         '--distpath',str(APP.parent),'--workpath',str(WORK/'work'),
         *(['--collect-all','pytauri_wheel','--collect-all','pytauri','--copy-metadata','pytauri-wheel',
+           '--collect-all','smolagents','--collect-all','litellm',
+           '--copy-metadata','smolagents','--copy-metadata','litellm',
            '--contents-directory','_runtime','tauri_desktop.py'] if tauri else ['desktop.py'])],cwd=ROOT,check=True)
 
 
@@ -58,7 +61,7 @@ def package():
             z.writestr('GameVault/.gitignore',(ROOT/'.gitignore').read_text(encoding='utf8')+
                        '\ncards/\nstudios/\nseries/\ngroups.json\naliases.json\n.venv/\n')
             if kind=='source':
-                for name in ['package.json','package-lock.json','vite.config.js','frontend/App.vue','frontend/ImportFlow.vue','frontend/Room.vue','frontend/Viewer.vue','frontend/Studio.vue','frontend/Shelf.vue','frontend/motion.js','frontend/library.js','frontend/main.ts']:
+                for name in ['package.json','package-lock.json','vite.config.js','frontend/App.vue','frontend/Assistant.vue','frontend/ImportFlow.vue','frontend/Room.vue','frontend/Viewer.vue','frontend/Studio.vue','frontend/Shelf.vue','frontend/motion.js','frontend/library.js','frontend/main.ts']:
                     z.write(ROOT/name,'GameVault/'+name)
             if kind=='windows-x64':
                 z.write(APP/'GameVault.exe','GameVault/GameVault.exe')
@@ -68,7 +71,10 @@ def package():
                 for name in (('pytauri','pytauri-wheel','pydantic','anyio','pydantic-core','lazy-importer') if TAURI else ())+('pywebview','pythonnet','clr-loader','requests','Pillow','bottle',
                              'proxy-tools','cffi','pycparser','typing-extensions','urllib3',
                              'certifi','charset-normalizer','idna'):
-                    dist=metadata.distribution(name)
+                    try:
+                        dist=metadata.distribution(name)
+                    except metadata.PackageNotFoundError:
+                        continue
                     for f in dist.files or []:
                         if f.name.lower().startswith(('license','notice','copying')):
                             z.write(dist.locate_file(f),'GameVault/notices/'+name+'/'+f.name)

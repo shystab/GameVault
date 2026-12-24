@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import {ref,shallowRef,computed,onMounted,nextTick} from 'vue'
 import {LibraryBig, Building2,Layers,Folder,Settings2,Search,Plus,SlidersHorizontal,
-  ArrowDownWideNarrow, X, Minus, Square, RefreshCw,EyeOff,FolderOpen,Grid3x3,Languages,GalleryHorizontalEnd} from 'lucide-vue-next'
+  ArrowDownWideNarrow, X, Minus, Square, RefreshCw,EyeOff,FolderOpen,Grid3x3,Languages,GalleryHorizontalEnd,Terminal} from 'lucide-vue-next'
 import Studio from './Studio.vue'
 import Shelf from './Shelf.vue'
 import Viewer from './Viewer.vue'
 import ImportFlow from './ImportFlow.vue'
+import Assistant from './Assistant.vue'
 import {start} from './library.js'
 
 type Entry={id:string,title:string,url:string,original?:string,dev?:string,cover?:string,art?:string,count?:number,roles?:string,
@@ -14,6 +15,7 @@ const shelf=ref<InstanceType<typeof Shelf>>()
 const firm=shallowRef()
 const viewer=ref<InstanceType<typeof Viewer>>()
 const importer=ref<InstanceType<typeof ImportFlow>>()
+const assistant=ref<InstanceType<typeof Assistant>>()
 const page=shallowRef({route:'',title:'我的收藏',list:false,homepage:''})
 const items=shallowRef<Entry[]>([]),collection=shallowRef<Entry[]>([]),filters=shallowRef<{index:number,label:string}[]>([])
 const nav=[['','收藏',LibraryBig],['studios','厂商',Building2],['series','系列',Layers],['groups','分组',Folder]] as const
@@ -48,15 +50,50 @@ async function toggleTitle(){
 }
 const compact=ref(localStorage.compactDisplay==='true')
 const config=ref(''),copyStatus=ref('')
+const aiConfigured=ref(false),aiHasKey=ref(false),aiBase=ref(''),aiModel=ref('')
+const aiKey=ref(''),aiConfigStatus=ref(''),aiSaving=ref(false)
+async function loadAI(){
+  try{
+    const r=await fetch('/api/assistant/status')
+    if(!r.ok)throw Error()
+    const state=await r.json()
+    aiConfigured.value=!!state.configured;aiHasKey.value=!!state.has_key
+    aiBase.value=state.base_url||'';aiModel.value=state.model||''
+  }catch{aiConfigured.value=false}
+}
+async function saveAI(){
+  aiSaving.value=true;aiConfigStatus.value=''
+  try{
+    const r=await fetch('/api/assistant/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_url:aiBase.value,model:aiModel.value,api_key:aiKey.value})})
+    const data=await r.json()
+    if(!r.ok)throw Error(data.error||'保存失败')
+    aiKey.value='';aiConfigured.value=!!data.configured;aiHasKey.value=!!data.has_key
+    aiConfigStatus.value=data.configured?'已保存，可以使用内置助手':'已保存；填写 API Key 后可启用'
+  }catch(e){aiConfigStatus.value=(e as Error).message}
+  finally{aiSaving.value=false}
+}
+async function clearAI(){
+  if(!window.confirm('停用内置助手并清除本地保存的 API Key？'))return
+  aiSaving.value=true;aiConfigStatus.value=''
+  try{
+    const r=await fetch('/api/assistant/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clear:true})})
+    const data=await r.json()
+    if(!r.ok)throw Error(data.error||'停用失败')
+    aiKey.value='';aiConfigured.value=false;aiHasKey.value=false
+    aiConfigStatus.value='已停用并清除 Key'
+  }catch(e){aiConfigStatus.value=(e as Error).message}
+  finally{aiSaving.value=false}
+}
 async function density(value:boolean){
   if(native.value)await command(value?'compact':'standard')
   else localStorage.compactDisplay=String(value)
   compact.value=value
 }
 async function preferences(){
+  copyStatus.value='';aiConfigStatus.value='';aiKey.value=''
+  await loadAI()
   settings.value?.showModal()
   settings.value!.scrollTop=0
-  copyStatus.value=''
   try{
     const response=await fetch('/api/mcp-config')
     if(!response.ok)throw Error()
@@ -80,6 +117,7 @@ async function toggle(){
 }
 onMounted(async()=>{
   try{
+    loadAI()
     if(desktop){
       try{
         const state=await command('init')
@@ -118,6 +156,7 @@ onMounted(async()=>{
 </script>
 <template>
   <Viewer ref="viewer"/>
+  <Assistant ref="assistant" :desktop="desktop" :count="collection.length" @configure="preferences"/>
   <ImportFlow ref="importer" :desktop="desktop"/>
   <Shelf v-if="!masked" ref="shelf" :items="items" :original="original"/>
   <div id="frame" v-if="native" class="frame">
@@ -132,6 +171,7 @@ onMounted(async()=>{
     <a v-for="[key,label,icon] in nav" :key="key" :href="'#/'+key" :class="{active:active===key}" :aria-label="label" :title="label">
       <component :is="icon"/><span>{{label}}</span>
     </a>
+    <button id="assistant" aria-label="助手 / 任务终端" title="助手 / 任务终端" @click="assistant?.open()"><Terminal/><span>终端</span></button>
     <button id="settings" @click="preferences" aria-label="设置" title="设置"><Settings2/><span>设置</span></button>
   </nav>
   <main>
@@ -202,6 +242,17 @@ onMounted(async()=>{
       <button id="privacy" role="switch" :aria-checked="masked" @click="toggle"><EyeOff/>隐蔽模式<i/></button>
       <p>隐藏收藏墙的封面和标题，详情仍可查看。</p>
     </section>
+    <details class="aiSettings"><summary>内置 AI 助手（可选）</summary>
+      <form class="aiConfig" @submit.prevent="saveAI">
+        <p>由 smolagents 的 LiteLLM 模型层适配供应商。可填写 DeepSeek、OpenAI 或其他 LiteLLM 模型 ID；自定义 OpenAI 兼容服务可再填写接口地址。作品资料和本地路径会发送给你选择的模型。</p>
+        <label>接口地址（可选）<input v-model="aiBase" type="url" maxlength="2048" placeholder="https://your-openai-compatible-endpoint/v1"></label>
+        <label>LiteLLM 模型 ID<input v-model="aiModel" required maxlength="200" placeholder="deepseek/deepseek-chat 或 openai/gpt-4o"></label>
+        <label>API Key<input v-model="aiKey" type="password" autocomplete="new-password" maxlength="512" :placeholder="aiHasKey?'留空保留已保存的 Key':'输入自己的 API Key'"></label>
+        <small>Key 只保存在本目录的 ai.private.json，不回显、不进入日志或发布包。</small>
+        <div class="row"><button class="accent" type="submit" :disabled="aiSaving">保存配置</button><button v-if="aiHasKey" type="button" :disabled="aiSaving" @click="clearAI">停用并清除 Key</button></div>
+        <small role="status">{{aiConfigStatus}}</small>
+      </form>
+    </details>
     <details class="help"><summary>使用帮助 · GameVault 1.0</summary>
     <section>
       <h3>导入游戏</h3>
@@ -215,8 +266,9 @@ onMounted(async()=>{
         <li>全屏浏览中用方向键、滚轮或拖拽切换作品，<kbd>H</kbd> 隐藏界面，<kbd>M</kbd> 静音，<kbd>Esc</kbd> 返回收藏。</li>
       </ul>
 
-      <h3>接入自己的 AI 助手</h3>
-      <p>GameVault 不内置模型和聊天框。通过 MCP 把收藏交给你的 Agent，可以查找作品、补充资料、整理分组、查看内容缺口或起草公共线索。</p>
+      <h3>使用 AI 整理收藏</h3>
+      <p>左侧“终端”始终可见。未配置时可在终端里打开模型设置；填写 LiteLLM 模型 ID 与自己的 API Key 后，可用自然语言或 / 命令导入作品、补资料、整理分组和报告缺口。支持目录／EXE 作用域、多轮会话、停止、重试和任务撤销。助手只提供受限收藏工具，不是通用 shell。</p>
+      <p>也可以通过 MCP 把收藏交给外部 Agent。内置助手和 DSH 插件使用同一套受限写入能力，不自动公开私人资料。</p>
       <div class="row"><button :disabled="!config" @click="copyConfig">复制 MCP 配置</button><small role="status">{{copyStatus}}</small></div>
       <details><summary>如何连接</summary>
         <p>安装 Python 3.11 或更新版本，在 GameVault 目录运行 <code>python -m pip install -r requirements.txt</code>。把下面的配置合并到支持 stdio 的 MCP 客户端，必要时将 python 换成解释器绝对路径。完整字段与工具约定见目录中的 AGENT.md。</p>

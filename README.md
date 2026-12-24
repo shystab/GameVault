@@ -4,7 +4,7 @@
 
 **旮旯给木收藏架。**
 
-把游戏目录交给它，剩下的资料整理、补全和找游戏交给你的 Agent。打开应用时只有一面干净的封面墙，以及一次全屏浏览。应用不内置模型、不收集 API Key、不提供游戏资源，游戏目录只读。
+把游戏目录交给它，资料整理可以手动完成，也可以交给可选的内置助手或你的 Agent。打开应用时只有一面干净的封面墙，以及一次全屏浏览。模型默认不启用，API Key 只保存在本地且不会回显；应用不提供游戏资源，游戏目录只读。
 
 ![作品详情](docs/screenshots/detail.jpg)
 ![全屏浏览](docs/screenshots/immersive.jpg)
@@ -15,7 +15,8 @@
 
 - **展柜**：封面墙、搜索（`/`）、筛选与排序、紧凑排列、作品详情、画廊查看器（缩放、拖动、胶片条）和全屏浏览（方向键、滚轮或拖曳切换；`H` 隐藏界面，`M` 静音，`Esc` 返回）。支持厂商、系列和自定义分组，以及遮住封面与标题的隐蔽模式。
 - **导入与编辑**：批量识别游戏库目录后逐个确认，可顺手补充标题、类型、简介和封面；也可以直接选择单个游戏文件夹或 exe 主程序。详情页能编辑标题、原名、封面、简介、开发商/发行商、链接、系列和分组，或添加未安装的作品、关联本地目录。
-- **面向 Agent**：自带 21 个工具的 MCP 服务和 [AGENT.md](AGENT.md)。查线索、补资料、整理分组、起草公共线索都可以交给你自己的 Agent，界面里没有聊天框，也不内置模型。
+- **可选 AI 助手**：左侧「终端」始终可见；配置自己的 LiteLLM 模型 ID 与 API Key 后，可用自然语言或 `/` 命令导入、查线索、补资料与封面、整理厂商/系列/分组、报告缺口。支持目录／EXE 作用域、多轮会话、工具参数与返回详情、停止、重试和任务撤销；未配置时只显示设置引导，不影响现有功能。运行时采用 Hugging Face **smolagents**（Apache-2.0）与 **LiteLLM**（MIT），不绑定固定模型或供应商。
+- **面向 Agent**：自带 21 个工具的 MCP 服务和 [AGENT.md](AGENT.md)。独立的 [GameVault-dsh](https://github.com/shystab/gamevault-dsh) 提供可安装的 DeepSeek Harness 插件，与内置助手共用同一套受限写入逻辑，DSH 自己管理模型和 Key。
 - **GameLookup**：可独立分发的找游戏线索库（别名、平台 ID、官方入口、找回方法），支持 PR 贡献，也可以作为 Skill 单独交给 Agent 使用。
 
 ## 让 Agent 帮你安装
@@ -31,6 +32,7 @@
 ## MCP 与 Skill
 
 - **MCP**：`python mcp_server.py`（stdio，21 个工具），包含找线索、DLsite / Steam 官方信息探测、名片与厂商读写、分组、内容缺口报告（`vault_missing`）和公共线索草稿（`lookup_contribute`）。字段规范与约定见 [AGENT.md](AGENT.md)；应用内「设置 → 使用帮助」可以直接复制当前目录的 MCP 配置。
+- **DeepSeek Harness**：插件位于独立仓库 [shystab/gamevault-dsh](https://github.com/shystab/gamevault-dsh)，按其中说明用 DSH 安装；插件只调用固定 Python 能力桥，不开放 shell、任意文件操作或公共线索写入。
 - **只想找游戏**：使用 [SKILL.md](SKILL.md) 和 `GameLookup-skill.zip`（只用标准库，附带公共线索），不需要安装 GameVault。
 - **公共线索库**：格式与说明见 [lookup/README.md](lookup/README.md)，贡献规则见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
@@ -44,7 +46,7 @@
 
 ## 隐私与边界
 
-- 数据都在本地：不联网上传、不收集遥测，也不内置模型。
+- 收藏数据都在本地，不收集遥测。只有用户主动配置并使用 AI 时，相关资料和本地路径才会发送给所选模型；Key 保存在 `ai.private.json`，不回显、不写日志、不进入发布包。
 - 游戏目录只读；不提供游戏下载、密钥或破解补丁。
 - 私人名片、图片、分组、私人线索、草稿和历史不会进入公共线索库。
 - 备份清单、隐藏文件与构建方式见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。

@@ -6,6 +6,7 @@
 - 仅浏览器模式：`python server.py` 或双击 `打开卡片墙.bat`（依赖 `requirements.txt`）。
 - 前端：Node 22.12+；在仓库根目录 `npm ci && npm run build`。Vue 3 + TypeScript + Vite 源码在 `frontend/`，构建输出 `ui/app.js`（不要清空 `ui/`，里面有本机导出数据）。`npm run dev` 提供只读预览。
 - 首次扫描会把游戏根目录写入 `config.local.json` 的 `games_dir`；切换根目录只保留旧名片，旧目录的启动按钮失效。
+- 可选 Agent 运行时固定为 `smolagents[litellm]==1.26.1` 与 `litellm==1.115.0`。GameVault 只实现受限 Tool 适配、任务／会话、确认与脱敏外壳，没有复制或改标上游源码；原始许可和来源见 `notices/AGENT-RUNTIME.txt`、`notices/smolagents/LICENSE`、`notices/litellm/LICENSE`。测试使用本机 MockOpenAI，不需要真实 API Key。
 
 ## 测试
 
@@ -18,6 +19,9 @@ python test_api.py
 python test_mcp.py
 python test_ui.py
 python test_portable.py
+python test_assistant.py
+python test_assistant_api.py
+python test_assistant_ui.py
 python tools/lookup.py validate
 python vault.py validate
 python vault.py doctor
@@ -50,8 +54,8 @@ python release.py --legacy   # 旧 pywebview 便携包（仅兼容用途）
 
 ## 备份与私有数据
 
-需要备份：`cards/`、`assets/`、`series/`、`studios/`、`groups.json`、`aliases.json`、`notes.private.json`、`clues.private.json`、`lookup-drafts.private.json`、`.history/`、`config.local.json`。
+需要备份：`cards/`、`assets/`、`series/`、`studios/`、`groups.json`、`aliases.json`、`notes.private.json`、`clues.private.json`、`lookup-drafts.private.json`、`.history/`、`config.local.json`。`ai.private.json` 含有明文 API Key，默认不纳入公开备份或源码包；如需迁移，应只通过受信任的私人备份渠道处理。`ai-undo.private.json` 保存 AI 操作撤销记录，不含 Key，但属于私人收藏数据，也只应随私人备份迁移。
 
-运行时生成的私有文件（均已 gitignore）：`.history/`、`clues.private.json`、`notes.private.json`、`lookup-drafts.private.json`、`lookup-contributions/`、`.private-display`、`.compact-display`、`.original-title`。`ui/*.json` 可以随时用 `python vault.py export` 重新生成。
+运行时生成的私有文件（均已 gitignore）：`.history/`、`clues.private.json`、`notes.private.json`、`lookup-drafts.private.json`、`lookup-contributions/`、`.private-display`、`.compact-display`、`.original-title`。`ai.private.json`（内置助手的本地模型配置与 Key）和 `ai-undo.private.json`（跨进程撤销记录）也已 gitignore，并由发布白名单排除。`ui/*.json` 可以随时用 `python vault.py export` 重新生成。
 
 升级时先备份，再把私有数据复制到新解压目录；静态资源 `GameLookup-skill.zip` 不包含任何私人文件。

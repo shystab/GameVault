@@ -30,7 +30,10 @@ from pathlib import Path
 import uuid
 import versions
 import catalog
-BASE = Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
+# Tests and embedders may redirect the entire Vault before importing this module.
+# Normal desktop/CLI behaviour is unchanged when the variable is absent.
+BASE = (Path(os.environ['GAMEVAULT_VAULT_BASE']).resolve() if os.environ.get('GAMEVAULT_VAULT_BASE')
+        else Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent)
 ROOT = str(BASE)
 CONFIG = BASE/'config.local.json'
 def library_root():

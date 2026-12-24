@@ -9,6 +9,7 @@
 ## 当前接口约定
 
 - Tauri 是默认入口，开发目录从 GameVault.bat 启动。服务只监听本机，桌面独有 /api/library、/api/bind、/api/ready、/api/window；/api/card 实现新增、编辑、归档、恢复和撤销（归档/恢复仅保留在接口与 MCP，桌面不提供入口），/api/clue 用于本机调查线索，/api/studio 编辑厂商资料，/api/mcp-config 提供本机 MCP 配置。不要用任意路径替代原生目录选择器。
+- 可选内置助手由 assistant.py、ai_capabilities.py 和 assistant_bridge.py 提供。模型循环使用 smolagents ToolCallingAgent（Apache-2.0），模型与供应商适配使用 LiteLLMModel / LiteLLM（MIT）；模型 ID 和可选接口地址由用户填写，不固定 DeepSeek。配置在 ai.private.json（含 Key，禁止读取、回显、记录或打包）。内置助手与 dsh-gamevault 共用受限 dispatch，不开放 shell、任意文件操作、代码执行、启动程序、归档/删除或公共线索写入；所有收藏写入继续复用 vault/catalog。同一终端 session 以 reset=False 保留多轮上下文，重试沿用原会话，任务记录可关闭后恢复。
 - MCP 有 21 个工具。vault_card 支持 create、edit、archive、restore、undo。创建示例 `{"action":"create","patch":{"title_cn":"收藏标题"}}`。用准确 id 编辑，dry_run 可预览差异，expected 可传预览返回的 revision 防止覆盖并发修改。CLI 等价用法为 `python vault.py card edit <id> --file patch.json --dry-run`。
 - aliases、genres、developers、publishers、releases 等列表传数组为整体替换，传 `{"add":["A"],"remove":["B"]}` 为局部更新。厂商按角色分开，作品和 releases 均可含 credits 数组，每项含 studio_id 和 role（developer / publisher）。保留旧字段。锁定由桌面管理，冲突时不绕过。
 - find_game 传 dlsite=false、steam=false 时只离线查线索库；matched 表示命中字段与证据极性，不保证身份。lookup_draft 在没有名片时保存草稿。lookup_record 绑定已有名片，action 支持 add/list/edit/remove，后两者用 key。lookup_id 仅用于明确关联。lookup-drafts.private.json、clues.private.json 与 .history 不公开。

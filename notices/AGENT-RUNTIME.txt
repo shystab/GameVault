@@ -1,0 +1,13 @@
+GameVault optional AI runtime attribution
+
+smolagents 1.26.1
+Project: Hugging Face
+Source: https://github.com/huggingface/smolagents
+License: Apache License 2.0 (see smolagents/LICENSE)
+GameVault uses the upstream ToolCallingAgent, Tool and LiteLLMModel APIs. No upstream source file has been copied into GameVault or relicensed as project-owned code.
+
+LiteLLM 1.115.0
+Project: Berri AI
+Source: https://github.com/BerriAI/litellm
+License: MIT, except any enterprise content covered by the upstream license notice (see litellm/LICENSE)
+GameVault supplies a user-selected model ID, optional endpoint and local API key to the upstream model adapter. GameVault implements only its restricted tool adapter, task/session shell, confirmation flow and redaction boundary.

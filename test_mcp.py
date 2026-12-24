@@ -1,6 +1,10 @@
-import json, shutil, sys, subprocess, tempfile
+import json, os, shutil, sys, subprocess, tempfile
 from pathlib import Path
 from unittest.mock import patch
+
+# Use only synthetic cards and studios; never copy the owner's private library.
+_BOOTSTRAP=tempfile.TemporaryDirectory(prefix='.mcp-bootstrap-',dir=str(Path(__file__).resolve().parent))
+os.environ['GAMEVAULT_VAULT_BASE']=_BOOTSTRAP.name
 import vault, versions
 
 def check():
@@ -9,10 +13,26 @@ def check():
     assert versions.compare('0.47D','1.0') is None
     with patch('versions.requests.get',side_effect=versions.requests.Timeout):
         versions.run(vault,vault.argparse.Namespace(check=True,dry_run=True))
+    library=Path(vault.BASE)/'fixture-library'
+    folder=library/'MCP 虚构作品'
+    folder.mkdir(parents=True)
+    (folder/'play.exe').write_bytes(b'fixture')
+    vault.GAL=str(library)
+    vault.write(vault.CONFIG,{'games_dir':str(library),'extra_roots':[str(library)]})
+    seed=vault.edit_card('create',patch={'title_cn':'MCP 虚构作品','title_jp':'Fictional MCP',
+                                        'dev':'Fixture Studio'},manual=True,
+                         binding={'path':str(folder),'exe':'play.exe','size_mb':0.0})
+    vault.cmd_export(None)
+    vault.write(Path(vault.BASE)/'aliases.json',{'aliases':{}})
+    studios=Path(vault.BASE)/'studios'
+    studios.mkdir(exist_ok=True)
+    vault.write(studios/'fixture.json',dict(id='fixture',name_cn='虚构工作室',name_jp='Fixture',
+                                           type='company',aliases=[],desc='',
+                                           homepage='',links={}))
     with tempfile.TemporaryDirectory(dir=vault.BASE) as tmp:
         shutil.copytree(Path(vault.CARDS),Path(tmp)/'cards')
-        shutil.copytree(Path(vault.BASE)/'studios',Path(tmp)/'studios')
-        shutil.copy(Path(vault.BASE)/'aliases.json',Path(tmp)/'aliases.json')
+        shutil.copytree(studios,Path(tmp)/'studios')
+        vault.write(Path(tmp)/'aliases.json',{'aliases':{}})
         code="""import mcp_server as m,sys
 from pathlib import Path
 v=m.vault
@@ -25,7 +45,7 @@ v.ROOT=str(base)
 v.CARDS=str(base/'cards')
 v.ASSETS=str(base/'assets')
 m.main()"""
-        proc=subprocess.Popen([sys.executable,'-X','utf8','-c',code,tmp],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding='utf8')
+        proc=subprocess.Popen([sys.executable,'-X','utf8','-c',code,tmp,seed['id']],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding='utf8')
         def request(method,**params):
             print(json.dumps(dict(jsonrpc='2.0',id=1,method=method,params=params)),file=proc.stdin,flush=True)
             return json.loads(proc.stdout.readline())['result']
@@ -41,7 +61,7 @@ m.main()"""
             assert len(tools)==21 and len(tools)==len(names),sorted(tools)
             assert {'vault_card','vault_studio','vault_group','find_game','lookup_draft','lookup_contribute'}<tools
             assert not tools&{'vault_fill','lookup_find','group_create','group_list'}
-            cid='AV Director Life v1.239'
+            cid=seed['id']
             for key in ['vault_stats','vault_doctor','vault_versions','vault_list','vault_validate','vault_export','lookup_validate']:
                 call(key)
             missing=call('vault_missing')
@@ -74,13 +94,13 @@ m.main()"""
             assert after['diff']['notes']['new']=='已保存'
             call('vault_card',True,action='edit',id='missing',patch={'notes':'x'})
             call('find_game',query='游戏',dlsite=False,steam=False)
-            call('lookup_get',id=next((vault.BASE/'lookup/games').glob('*.json')).stem)
+            call('lookup_get',id=next((Path(__file__).resolve().parent/'lookup/games').glob('*.json')).stem)
             firms=call('vault_studio')
-            assert len(firms)==46 and all('gaps' in x and 'type' in x for x in firms)
-            firm=call('vault_studio',id='qruppo')
-            updated=call('vault_studio',id='qruppo',expected=firm['revision'],patch={'desc':'test profile'})
-            assert updated['desc']=='test profile' and call('vault_studio',id='qruppo')['desc']=='test profile'
-            call('vault_studio',True,id='qruppo',expected=firm['revision'],patch={'desc':'stale'})
+            assert len(firms)==1 and all('gaps' in x and 'type' in x for x in firms)
+            firm=call('vault_studio',id='fixture')
+            updated=call('vault_studio',id='fixture',expected=firm['revision'],patch={'desc':'test profile'})
+            assert updated['desc']=='test profile' and call('vault_studio',id='fixture')['desc']=='test profile'
+            call('vault_studio',True,id='fixture',expected=firm['revision'],patch={'desc':'stale'})
             assert call('vault_group',action='list')==[]
             assert call('vault_group',action='create',name='测试')[0]['name']=='测试'
             call('vault_group',action='rename',id='测试',name='改名')

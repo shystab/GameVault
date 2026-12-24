@@ -38,3 +38,17 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+smolagents 1.26.1
+Hugging Face — https://github.com/huggingface/smolagents
+Apache License 2.0. Original license: notices/smolagents/LICENSE.
+
+
+LiteLLM 1.115.0
+Berri AI — https://github.com/BerriAI/litellm
+MIT License, with the upstream enterprise-content exception described in
+notices/litellm/LICENSE.
+
+GameVault uses these projects through their public APIs. Source and integration
+attribution are recorded in notices/AGENT-RUNTIME.txt.

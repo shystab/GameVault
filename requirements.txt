@@ -1,2 +1,4 @@
 requests>=2.32,<3
 Pillow>=10,<14
+smolagents[litellm]==1.26.1
+litellm==1.115.0

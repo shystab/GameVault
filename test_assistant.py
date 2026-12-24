@@ -1,0 +1,690 @@
+# -*- coding: utf-8 -*-
+"""Assistant tests use only disposable fictional data and a local mock LLM."""
+import base64
+import contextlib
+import io
+import json
+import os
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+# Redirect before importing Vault: its normal initialization resolves CONFIG/GAL.
+_BOOTSTRAP = tempfile.TemporaryDirectory(prefix=".assistant-bootstrap-",
+                                        dir=str(Path(__file__).resolve().parent))
+os.environ["GAMEVAULT_VAULT_BASE"] = _BOOTSTRAP.name
+
+import ai_capabilities
+import assistant
+import assistant_bridge
+import vault
+
+
+SECRET = "gv-test-secret-DO-NOT-LEAK"
+
+
+def content(text):
+    # ToolCallingAgent finishes through its built-in final_answer tool.
+    return {"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [{
+        "id": "final-1", "type": "function",
+        "function": {"name": "final_answer", "arguments": json.dumps({"answer": text}, ensure_ascii=False)},
+    }]}}]}
+
+
+def message_text(message):
+    content = message.get("content", "")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(part.get("text", part)) if isinstance(part, dict) else str(part)
+                         for part in content)
+    return str(content)
+
+
+def request_text(payload):
+    return "\n".join(message_text(message) for message in payload.get("messages", []))
+
+
+def current_task_text(payload):
+    # LiteLLM may serialize tool responses as user messages; use the last task marker instead.
+    return request_text(payload).rsplit("New task:\n", 1)[-1]
+
+
+def latest_tool_result(payload):
+    # smolagents/LiteLLM may serialize tool responses as role=tool or role=user.
+    for message in reversed(payload.get("messages", [])):
+        text = message_text(message)
+        try:
+            return json.loads(text)
+        except Exception:
+            start, end = text.find("{"), text.rfind("}")
+            if 0 <= start < end:
+                try:
+                    return json.loads(text[start:end + 1])
+                except Exception:
+                    pass
+    raise AssertionError("no JSON tool result in model messages")
+
+
+def tool(name, arguments, call_id="call-1"):
+    return {"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [{
+        "id": call_id, "type": "function",
+        "function": {"name": name, "arguments": json.dumps(arguments, ensure_ascii=False)},
+    }]}}]}
+
+
+class MockOpenAI:
+    def __init__(self):
+        self.responder = lambda payload: content("未配置场景")
+        self.requests = []
+        self.authorizations = []
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        self.thread = threading.Thread(target=self.http.serve_forever, daemon=True)
+        self.thread.start()
+        self.url = "http://127.0.0.1:%d/v1" % self.http.server_port
+
+    def _handler(self):
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                size = int(self.headers.get("Content-Length", "0"))
+                if size > 2000000:
+                    self.send_error(413)
+                    return
+                payload = json.loads(self.rfile.read(size).decode("utf-8"))
+                outer.requests.append(payload)
+                outer.authorizations.append(self.headers.get("Authorization"))
+                try:
+                    result = outer.responder(payload)
+                    body = json.dumps(result, ensure_ascii=False).encode("utf-8")
+                    status = 200
+                except Exception:
+                    body = b'{"error":"mock failure"}'
+                    status = 500
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        return Handler
+
+    def close(self):
+        self.http.shutdown()
+        self.http.server_close()
+        self.thread.join(timeout=5)
+
+
+def wait_job(job_id, terminal=("completed", "error", "stopped"), timeout=10):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        row = assistant.get(job_id)
+        if row["status"] in terminal:
+            return row
+        time.sleep(0.02)
+    raise AssertionError("job timeout: " + json.dumps(assistant.get(job_id), ensure_ascii=False))
+
+
+def png_base64():
+    output = io.BytesIO()
+    Image.new("RGB", (1, 1), (20, 40, 60)).save(output, "PNG")
+    return base64.b64encode(output.getvalue()).decode()
+
+
+@contextlib.contextmanager
+def isolated():
+    """Redirect every Vault location before any assistant operation."""
+    with tempfile.TemporaryDirectory(prefix=".assistant-test-", dir=str(vault.BASE)) as tmp:
+        top = Path(tmp)
+        base = top / "app"
+        library = top / "library"
+        base.mkdir()
+        library.mkdir()
+        with contextlib.ExitStack() as stack:
+            values = {"BASE": base, "ROOT": str(base), "CARDS": str(base / "cards"),
+                      "ASSETS": str(base / "assets"), "CONFIG": base / "config.local.json", "GAL": ""}
+            for key, value in values.items():
+                stack.enter_context(patch.object(vault, key, value))
+            vault.ensure_dirs()
+            yield base, library
+
+
+def configure(url):
+    result = assistant.configure({"base_url": url, "model": "openai/mock-chat", "api_key": SECRET})
+    assert result == {"configured": True, "has_key": True, "base_url": url, "model": "openai/mock-chat"}
+    assert SECRET not in json.dumps(result)
+
+
+def main_flow():
+    with isolated() as (base, library):
+        game = library / "虚构游戏（Fictional Game）"
+        game.mkdir()
+        (game / "play.exe").write_bytes(b"fictional executable")
+        mock = MockOpenAI()
+        calls = {"count": 0}
+        try:
+            configure(mock.url)
+            cover = png_base64()
+
+            def respond(payload):
+                calls["count"] += 1
+                n = calls["count"]
+                if n == 1:
+                    return tool("import_scan", {"folder": str(library)})
+                if n == 2:
+                    return tool("import_probe", {"path": str(game)})
+                if n == 3:
+                    return tool("import_confirm", {"path": str(game), "root": str(library),
+                                                   "patch": {"title_cn": "虚构游戏", "dev": "虚构社团"}})
+                if n == 4:
+                    cid = latest_tool_result(payload)["ids"][0]
+                    return tool("vault_card", {"action": "edit", "id": cid,
+                                               "patch": {"desc": "虚构官方简介"}, "cover": cover})
+                if n == 5:
+                    return tool("vault_missing", {})
+                return content("已导入、补封面并生成缺口报告。")
+
+            mock.responder = respond
+            job_id = assistant.run("导入指定目录，补一张封面，再报告缺口")
+            job = wait_job(job_id)
+            assert job["status"] == "completed", job
+            names = [s["name"] for s in job["steps"]]
+            assert names == ["import_scan", "import_probe", "import_confirm", "vault_card", "vault_missing"], names
+            assert all(s["status"] == "success" and s["label"] and "summary" in s for s in job["steps"])
+            assert all("arguments" in s and "result" in s for s in job["steps"])
+            assert job["steps"][0]["arguments"] == {"folder": str(library)}
+            assert job["steps"][2]["result"]["count"] == 1
+            cid = next(iter(vault.card_ids()))
+            card = vault.load_card(cid)
+            assert card["title_cn"] == "虚构游戏" and card["dev"] == "虚构社团"
+            assert card["desc"] == "虚构官方简介" and card["assets"]["cover"]
+            assert (Path(vault.ASSETS) / cid / card["assets"]["cover"]).is_file()
+            assert not (game / "ai.private.json").exists() and list(game.iterdir()) == [game / "play.exe"]
+            assert any(row["id"] == cid and row["gaps"] for row in vault.missing_report())
+            assert len(job["changed"]) == 2 and job["error"] is None
+            serialized = json.dumps(job, ensure_ascii=False)
+            assert SECRET not in serialized and "api_key" not in serialized
+            assert mock.authorizations == ["Bearer " + SECRET] * 6
+
+            # Job-scoped undo: revert the edit, then archive only the imported card.
+            undone = assistant.undo(job_id)
+            assert undone["undone"] == 2, undone
+            assert vault.load_card(cid)["archived"] is True
+            assert (game / "play.exe").is_file()
+
+            # Empty key preserves the previous secret without returning it.
+            preserved = assistant.save_config({"api_key": ""})
+            assert preserved["has_key"] and SECRET not in json.dumps(preserved)
+            disabled = assistant.save_config({"clear": True})
+            assert disabled == {"configured": False, "has_key": False, "base_url": "", "model": ""}
+            assert vault.read(base / "ai.private.json")["api_key"] == ""
+            assert SECRET not in json.dumps(assistant.get(job_id), ensure_ascii=False)
+            try:
+                assistant.run("disabled")
+                raise AssertionError("disabled assistant ran")
+            except ValueError:
+                pass
+        finally:
+            mock.close()
+    print("Assistant main flow OK")
+
+
+def stop_retry_and_unknown():
+    with isolated() as (base, library):
+        mock = MockOpenAI()
+        entered = threading.Event()
+        release = threading.Event()
+        retry_mode = threading.Event()
+        unknown_count = {"value": 0}
+        try:
+            configure(mock.url)
+
+            def respond(payload):
+                text = current_task_text(payload)
+                if "未知工具" in text:
+                    unknown_count["value"] += 1
+                    if unknown_count["value"] == 1:
+                        return tool("lookup_contribute", {"entry": {"id": "must-not-write"}})
+                    if unknown_count["value"] == 2:
+                        return tool("shell", {"command": "must-not-run"})
+                    return content("两项危险调用均已拒绝")
+                if "停止我" in text:
+                    if not retry_mode.is_set():
+                        entered.set()
+                        assert release.wait(5)
+                    return content("重试完成")
+
+            mock.responder = respond
+            stopped_id = assistant.run("停止我")
+            assert entered.wait(5)
+            stopped = assistant.stop(stopped_id)
+            assert stopped["status"] == "stopped"
+            release.set()
+            stopped = wait_job(stopped_id)
+            assert stopped["status"] == "stopped" and not stopped["steps"]
+            assert SECRET not in json.dumps(stopped)
+
+            retry_mode.set()
+            retry_id = assistant.retry(stopped_id)
+            retried = wait_job(retry_id)
+            assert retried["status"] == "completed" and retried["retry_of"] == stopped_id
+            assert retried["session_id"] == stopped["session_id"] == "default"
+            assert retried["messages"][0] == {"role": "user", "content": "停止我"}
+
+            unknown_id = assistant.run("未知工具")
+            unknown = wait_job(unknown_id)
+            assert unknown["status"] == "completed"
+            assert [s["status"] for s in unknown["steps"]] == ["error", "error"]
+            assert "白名单" in unknown["steps"][0]["summary"]
+            assert not (base / "lookup-contributions").exists()
+            assert SECRET not in json.dumps(unknown)
+
+            for name, args in [
+                ("lookup_contribute", {"entry": {}}),
+                ("vault_card", {"action": "archive", "id": "x"}),
+                ("vault_card", {"action": "restore", "id": "x"}),
+                ("vault_group", {"action": "delete", "id": "x"}),
+                ("shell", {"command": "echo no"}),
+                ("python", {"code": "print(1)"}),
+            ]:
+                try:
+                    ai_capabilities.dispatch(name, args)
+                    raise AssertionError("dangerous tool accepted: " + name)
+                except ValueError:
+                    pass
+        finally:
+            release.set()
+            mock.close()
+    print("Assistant stop/retry/denial OK")
+
+
+def batch_confirmation_and_bridge():
+    with isolated() as (base, library):
+        games = []
+        for name in ("虚构一", "虚构二"):
+            game = library / name
+            game.mkdir()
+            (game / "play.exe").write_bytes(b"x")
+            games.append(str(game))
+        mock = MockOpenAI()
+        counts = {"deny": 0, "approve": 0}
+        try:
+            configure(mock.url)
+
+            def respond(payload):
+                text = current_task_text(payload)
+                key = "deny" if "拒绝批量" in text else "approve"
+                counts[key] += 1
+                if counts[key] == 1:
+                    return tool("import_confirm", {"paths": games, "root": str(library)})
+                return content("批量流程结束")
+
+            mock.responder = respond
+            denied_id = assistant.run("拒绝批量")
+            denied = wait_job(denied_id, terminal=("needs_confirmation",))
+            assert denied["confirmation"]["details"]["count"] == 2 and not vault.card_ids()
+            assistant.confirm(denied_id, False)
+            denied = wait_job(denied_id)
+            assert denied["status"] == "stopped" and denied["error"] == "用户未批准此操作"
+            assert not vault.card_ids()
+
+            approved_id = assistant.run("批准批量")
+            approved = wait_job(approved_id, terminal=("needs_confirmation",))
+            assert approved["status"] == "needs_confirmation" and not vault.card_ids()
+            assistant.confirm(approved_id, True)
+            approved = wait_job(approved_id)
+            assert approved["status"] == "completed" and len(vault.card_ids()) == 2
+            assert approved["steps"][0]["status"] == "success"
+
+            # Fixed bridge dispatch works, while its error channel exposes no traceback.
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = assistant_bridge.main(json.dumps({"tool": "vault_stats", "arguments": {}}))
+            assert code == 0 and json.loads(output.getvalue())["result"]["total"] == 2
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = assistant_bridge.main(json.dumps({"tool": "shell", "arguments": {"command": "bad"}}))
+            error = json.loads(output.getvalue())
+            assert code == 1 and not error["ok"] and "Traceback" not in error["error"]
+
+            # Undo reverses both imports and never removes source game folders.
+            undone = assistant.undo(approved_id)
+            assert undone["undone"] == 2
+            assert all(vault.load_card(cid)["archived"] for cid in vault.card_ids())
+            assert all(Path(game).joinpath("play.exe").is_file() for game in games)
+        finally:
+            mock.close()
+    print("Assistant confirmation/bridge OK")
+
+
+def inverse_operations_and_rollback():
+    with isolated() as (base, library):
+        dispatcher = ai_capabilities.dispatcher
+        job_id = "fictional-inverse-job"
+        created = dispatcher.dispatch("vault_card", {"action": "create", "patch": {"title_cn": "虚构名片"}},
+                                      job_id=job_id)
+        cid = created["id"]
+        dispatcher.dispatch("vault_group", {"action": "create", "name": "虚构分组"}, job_id=job_id)
+        dispatcher.dispatch("vault_group", {"action": "add_game", "id": "虚构分组", "card_id": cid},
+                            job_id=job_id)
+        dispatcher.dispatch("vault_group", {"action": "rename", "id": "虚构分组", "name": "改名"},
+                            job_id=job_id)
+        dispatcher.dispatch("vault_group", {"action": "set_color", "id": "改名", "color": "#112233"},
+                            job_id=job_id)
+        (base / "studios").mkdir()
+        vault.write(base / "studios" / "fiction.json", {"id": "fiction", "name_cn": "虚构厂商",
+                                                        "desc": "", "homepage": "", "links": {}})
+        studio = dispatcher.dispatch("vault_studio", {"id": "fiction"}, job_id=job_id)
+        dispatcher.dispatch("vault_studio", {"id": "fiction", "expected": studio["revision"],
+                                             "patch": {"desc": "虚构简介"}}, job_id=job_id)
+        undone = dispatcher.undo(job_id)
+        assert undone["undone"] == 6, undone
+        assert vault.groups() == [] and vault.load_card(cid)["archived"]
+        assert dispatcher.dispatch("vault_studio", {"id": "fiction"})["desc"] == ""
+
+        good = library / "部分成功"
+        good.mkdir()
+        (good / "play.exe").write_bytes(b"x")
+        try:
+            dispatcher.dispatch("import_confirm", {"paths": [str(good), str(library / "不存在")],
+                                                   "root": str(library)}, job_id="rollback", allow_batch=True)
+            raise AssertionError("partial import unexpectedly succeeded")
+        except ValueError as exc:
+            assert "已归档回滚" in str(exc)
+        imported = [vault.load_card(cid) for cid in vault.card_ids() if cid != created["id"]]
+        assert len(imported) == 1 and imported[0]["archived"]
+        assert (good / "play.exe").is_file()
+    print("Assistant inverse/rollback OK")
+
+
+def persistent_journal_across_instances():
+    with isolated() as (base, library):
+        assistant.configure({"base_url": "https://example.com", "model": "mock", "api_key": SECRET})
+        game = library / "跨进程导入"
+        game.mkdir()
+        (game / "play.exe").write_bytes(b"x")
+
+        def bridge_request(name, arguments):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = assistant_bridge.main(json.dumps({"tool": name, "arguments": arguments}))
+            return code, json.loads(output.getvalue())
+
+        code, imported = bridge_request("import_confirm", {"path": str(game), "root": str(library)})
+        assert code == 0 and imported["ok"]
+        cid = imported["result"]["ids"][0]
+        journal = base / "ai-undo.private.json"
+        assert journal.is_file() and SECRET not in journal.read_text(encoding="utf-8")
+
+        # Fresh dispatchers simulate independent DSH Python processes. Undo the
+        # latest edit first, then archive the imported card on a second request.
+        code, edited = bridge_request("vault_card", {
+            "action": "edit", "id": cid, "patch": {"desc": "桥接后的补充"},
+            "expected": imported["result"]["created"][0]["revision"],
+        })
+        assert code == 0 and edited["ok"]
+        second = ai_capabilities.CapabilityDispatcher()
+        undone_edit = second.dispatch("vault_card", {
+            "action": "undo", "id": cid, "expected": edited["result"]["revision"],
+        }, job_id="bridge")
+        assert not undone_edit.get("archived") and vault.load_card(cid)["desc"] == ""
+        third = ai_capabilities.CapabilityDispatcher()
+        undone_create = third.dispatch("vault_card", {
+            "action": "undo", "id": cid, "expected": undone_edit["revision"],
+        }, job_id="bridge")
+        assert undone_create["archived"] and vault.load_card(cid)["archived"]
+
+        first = ai_capabilities.CapabilityDispatcher()
+        first.dispatch("vault_group", {"action": "create", "name": "跨实例分组"}, job_id="groups")
+        first.dispatch("vault_group", {"action": "rename", "id": "跨实例分组", "name": "跨实例改名"},
+                       job_id="groups")
+        second = ai_capabilities.CapabilityDispatcher()
+        renamed = second.dispatch("vault_group", {"action": "undo", "id": "跨实例改名"}, job_id="groups")
+        assert renamed["undo_of"] and vault.groups()[0]["name"] == "跨实例分组"
+        third = ai_capabilities.CapabilityDispatcher()
+        created_group = third.dispatch("vault_group", {"action": "undo", "id": "跨实例分组"}, job_id="groups")
+        assert created_group["undo_of"] and vault.groups() == []
+
+        (base / "studios").mkdir()
+        vault.write(base / "studios" / "fiction.json", {"id": "fiction", "name_cn": "虚构厂商",
+                                                        "desc": "旧简介", "homepage": "", "links": {}})
+        studio = first.dispatch("vault_studio", {"id": "fiction"})
+        changed_studio = first.dispatch("vault_studio", {"id": "fiction", "expected": studio["revision"],
+                                                         "patch": {"desc": "新简介"}}, job_id="studio")
+        fourth = ai_capabilities.CapabilityDispatcher()
+        undone_studio = fourth.dispatch("vault_studio", {"id": "fiction", "undo": True,
+                                                         "expected": changed_studio["revision"]}, job_id="studio")
+        assert undone_studio["undo_of"]
+        assert fourth.dispatch("vault_studio", {"id": "fiction"})["desc"] == "旧简介"
+
+        saved = vault.read(journal)
+        assert saved["version"] == 1 and {"bridge", "groups", "studio"} <= set(saved["jobs"])
+        assert all(op["undone"] for job in ("bridge", "groups", "studio") for op in saved["jobs"][job])
+        assert SECRET not in json.dumps(saved, ensure_ascii=False)
+
+        # Corruption blocks writes and the unknown bytes are never replaced.
+        broken = b"{broken-journal"
+        journal.write_bytes(broken)
+        before_ids = vault.card_ids()
+        try:
+            first.dispatch("import_confirm", {"path": str(game)}, job_id="corrupt")
+            raise AssertionError("corrupt journal was overwritten")
+        except ValueError as exc:
+            assert "日志损坏" in str(exc)
+        assert journal.read_bytes() == broken and vault.card_ids() == before_ids
+    print("Assistant persistent journal OK")
+
+
+def bulk_overwrite_confirmation():
+    with isolated() as (base, library):
+        cards = []
+        for index in range(3):
+            result = vault.edit_card("create", patch={"title_cn": "覆盖卡%d" % index,
+                                                      "desc": "旧简介%d" % index})
+            cards.append(result["id"])
+        first, second, third = cards
+        dispatcher = ai_capabilities.CapabilityDispatcher()
+
+        # Filling empty fields on any number of cards does not require confirmation.
+        dispatcher.dispatch("vault_card", {"action": "edit", "id": first,
+                                           "patch": {"notes": "补充一"}}, job_id="fill-empty")
+        dispatcher.dispatch("vault_card", {"action": "edit", "id": second,
+                                           "patch": {"notes": "补充二"}}, job_id="fill-empty")
+
+        # Dry runs neither write nor count as the first actual overwrite.
+        for cid in (first, second):
+            preview = dispatcher.dispatch("vault_card", {"action": "edit", "id": cid,
+                                                         "patch": {"desc": "预览"}, "dry_run": True},
+                                          job_id="dry-run")
+            assert preview["dry_run"]
+        dispatcher.dispatch("vault_card", {"action": "edit", "id": first,
+                                           "patch": {"desc": "第一次实际覆盖"}}, job_id="dry-run")
+        try:
+            dispatcher.dispatch("vault_card", {"action": "edit", "id": second,
+                                               "patch": {"desc": "第二次实际覆盖"}}, job_id="dry-run")
+            raise AssertionError("second-card overwrite did not require confirmation")
+        except ai_capabilities.ConfirmationRequired as exc:
+            assert exc.details["operation"] == "bulk_overwrite" and exc.details["count"] == 2
+            assert set(exc.details["ids"]) == {first, second}
+        assert vault.load_card(second)["desc"] == "旧简介1"
+
+        # Bridge has no approval channel and reports a structured, visible refusal.
+        def bridge_edit(cid, text):
+            output = io.StringIO()
+            request = {"tool": "vault_card", "arguments": {"action": "edit", "id": cid,
+                                                           "patch": {"desc": text}}}
+            with contextlib.redirect_stdout(output):
+                code = assistant_bridge.main(json.dumps(request))
+            return code, json.loads(output.getvalue())
+
+        code, result = bridge_edit(first, "桥接第一张")
+        assert code == 0 and result["ok"]
+        code, result = bridge_edit(second, "桥接第二张")
+        assert code == 1 and result["needs_confirmation"] and "没有批准通道" in result["error"]
+        assert result["details"]["count"] == 2 and vault.load_card(second)["desc"] == "旧简介1"
+
+        # Replacing an existing cover is guarded exactly like a text overwrite.
+        for cid in (first, second):
+            vault.edit_card("edit", cid, {}, cover=png_base64())
+        dispatcher.dispatch("vault_card", {"action": "edit", "id": first, "cover": png_base64()},
+                            job_id="covers")
+        try:
+            dispatcher.dispatch("vault_card", {"action": "edit", "id": second, "cover": png_base64()},
+                                job_id="covers")
+            raise AssertionError("second-card cover overwrite did not require confirmation")
+        except ai_capabilities.ConfirmationRequired as exc:
+            assert exc.details["operation"] == "bulk_overwrite"
+
+        mock = MockOpenAI()
+        calls = {"count": 0}
+        try:
+            configure(mock.url)
+
+            def respond(payload):
+                calls["count"] += 1
+                n = calls["count"]
+                if n == 1:
+                    return tool("vault_card", {"action": "edit", "id": first,
+                                               "patch": {"desc": "模型覆盖一"}})
+                if n == 2:
+                    return tool("vault_card", {"action": "edit", "id": second,
+                                               "patch": {"desc": "模型覆盖二"}})
+                if n == 3:
+                    return tool("vault_card", {"action": "edit", "id": third,
+                                               "patch": {"notes": "只补空字段"}})
+                if n == 4:
+                    # One approval authorizes subsequent bulk overwrites in this job.
+                    return tool("vault_card", {"action": "edit", "id": third,
+                                               "patch": {"desc": "模型覆盖三"}})
+                return content("批量覆盖已按确认完成")
+
+            mock.responder = respond
+            job_id = assistant.run("依次更新三张虚构名片")
+            pending = wait_job(job_id, terminal=("needs_confirmation",))
+            assert pending["confirmation"]["details"]["count"] == 2
+            assert pending["confirmation"]["details"]["ids"] == [first, second]
+            assert vault.load_card(second)["desc"] == "旧简介1"
+            assistant.confirm(job_id, True)
+            completed = wait_job(job_id)
+            assert completed["status"] == "completed", completed
+            assert [step["status"] for step in completed["steps"]] == ["success"] * 4
+            assert vault.load_card(first)["desc"] == "模型覆盖一"
+            assert vault.load_card(second)["desc"] == "模型覆盖二"
+            assert vault.load_card(third)["desc"] == "模型覆盖三"
+            assert vault.load_card(third)["notes"] == "只补空字段"
+        finally:
+            mock.close()
+    print("Assistant bulk overwrite protection OK")
+
+
+def sessions_and_scope():
+    with isolated() as (base, library):
+        mock = MockOpenAI()
+        try:
+            configure(mock.url)
+
+            def respond(payload):
+                text = request_text(payload)
+                if "第二轮任务" in text:
+                    assert "第一轮问题" in text and "第一轮回答" in text
+                    return content("第二轮回答")
+                if "其他会话任务" in text:
+                    assert "第一轮问题" not in text and "第一轮回答" not in text
+                    return content("其他会话回答")
+                if "第一轮问题" in text:
+                    return content("第一轮回答")
+                raise AssertionError("unknown session fixture: " + text[-500:])
+
+            mock.responder = respond
+            scope = {"path": str(library), "kind": "root"}
+            first_id = assistant.run("第一轮问题", session_id="session_a", scope=scope)
+            first = wait_job(first_id)
+            assert first["status"] == "completed", first
+            assert first["session_id"] == "session_a" and first["scope"] == scope
+            escaped_library = json.dumps(str(library), ensure_ascii=False)[1:-1]
+            assert escaped_library in request_text(mock.requests[0])
+            assert '"kind": "root"' in request_text(mock.requests[0])
+
+            before_second = len(mock.requests)
+            second_id = assistant.run("第二轮任务", session_id="session_a")
+            second = wait_job(second_id)
+            assert second["status"] == "completed", second
+            assert len(mock.requests) == before_second + 1
+            second_payload = mock.requests[before_second]
+            second_text = request_text(second_payload)
+            assert "第一轮问题" in second_text and "第一轮回答" in second_text
+            assert second["messages"][-1]["content"] == "第二轮回答"
+
+            other_id = assistant.run("其他会话任务", session_id="session_b")
+            other = wait_job(other_id)
+            assert other["status"] == "completed", other
+            restored_a = assistant.get_session("session_a")
+            restored_b = assistant.get_session("session_b")
+            assert [job["id"] for job in restored_a["jobs"]] == [first_id, second_id]
+            assert [job["id"] for job in restored_b["jobs"]] == [other_id]
+            assert assistant.get_session("unknown")["jobs"] == []
+            for bad in ("bad session", "x" * 65, "../default"):
+                try:
+                    assistant.get_session(bad)
+                    raise AssertionError("unsafe session id accepted")
+                except ValueError:
+                    pass
+        finally:
+            mock.close()
+    print("Assistant sessions/scope OK")
+
+
+def config_validation():
+    with isolated() as (base, library):
+        assert assistant.config_status() == {"configured": False, "has_key": False,
+                                             "base_url": "", "model": ""}
+        runtime_status = assistant.status()
+        assert runtime_status["runtime"]["name"] == "smolagents"
+        assert "deepseek" not in json.dumps(runtime_status).lower()
+        for url in ("http://example.com", "file:///tmp/x", "https://user:pass@example.com",
+                    "http://192.168.1.2", "https://example.com/v1?key=x"):
+            try:
+                assistant.configure({"base_url": url, "api_key": SECRET})
+                raise AssertionError("unsafe endpoint accepted: " + url)
+            except ValueError:
+                pass
+        for host in ("http://localhost:1234", "http://127.0.0.1:1234", "http://[::1]:1234",
+                     "https://api.deepseek.com"):
+            result = assistant.configure({"base_url": host, "model": "m", "api_key": SECRET})
+            assert result["configured"] and SECRET not in json.dumps(result)
+        assert "api_key" not in assistant.config_status()
+        empty_base = assistant.configure({"base_url": "", "model": "openai/mock-chat", "api_key": SECRET})
+        assert empty_base["configured"] and empty_base["base_url"] == ""
+        assert empty_base["model"] == "openai/mock-chat"
+        assistant.configure({"clear": True})
+        try:
+            assistant.run("清 Key 后必须拒绝")
+            raise AssertionError("run accepted a cleared key")
+        except ValueError:
+            pass
+    print("Assistant config validation OK")
+
+
+def check():
+    main_flow()
+    stop_retry_and_unknown()
+    batch_confirmation_and_bridge()
+    inverse_operations_and_rollback()
+    persistent_journal_across_instances()
+    bulk_overwrite_confirmation()
+    sessions_and_scope()
+    config_validation()
+    print("Assistant tests OK")
+
+
+if __name__ == "__main__":
+    check()

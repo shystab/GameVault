@@ -54,6 +54,7 @@ else:
         subprocess.run([sys.executable,'-X','utf8','test_portable.py','--api'],cwd=home,check=True)
         (home/'.test-fixture').write_text('fixture',encoding='utf8')
         subprocess.run([sys.executable,'-X','utf8','test_ui.py'],cwd=home,check=True)
+        subprocess.run([sys.executable,'-X','utf8','test_assistant_ui.py'],cwd=home,check=True)
         req=[dict(jsonrpc='2.0',id=1,method='initialize'),
              dict(jsonrpc='2.0',id=2,method='tools/list'),
              dict(jsonrpc='2.0',id=3,method='tools/call',params=dict(name='vault_stats',arguments={}))]

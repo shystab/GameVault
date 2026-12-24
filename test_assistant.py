@@ -116,6 +116,20 @@ class MockOpenAI:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def do_GET(self):
+                if not self.path.endswith("/models"):
+                    self.send_error(404)
+                    return
+                body = json.dumps({"object": "list", "data": [
+                    {"id": "mock-chat", "object": "model"},
+                    {"id": "mock-other", "object": "model", "name": "Mock Other"},
+                ]}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
         return Handler
 
     def close(self):
@@ -671,6 +685,29 @@ def config_validation():
             raise AssertionError("run accepted a cleared key")
         except ValueError:
             pass
+        # Provider-native model IDs are normalized for LiteLLM without changing what the user sees.
+        assert assistant._normalize_model("deepseek-flash", "https://api.deepseek.com") == "deepseek/deepseek-flash"
+        assert assistant._normalize_model("deepseek/deepseek-flash", "https://api.deepseek.com") == "deepseek/deepseek-flash"
+        assert assistant._normalize_model("gpt-5-mini", "https://api.openai.com/v1") == "openai/gpt-5-mini"
+        assert assistant._normalize_model("mock-chat", "http://127.0.0.1:1234/v1") == "openai/mock-chat"
+        assert assistant._normalize_model("custom-model", "") == "custom-model"
+        mock = MockOpenAI()
+        try:
+            listed = assistant.list_models(mock.url, SECRET)
+            assert [row["id"] for row in listed["models"]] == ["mock-chat", "mock-other"]
+            mock.responder = lambda payload: {"choices": [{"message": {"role": "assistant", "content": "OK"},
+                                                              "finish_reason": "stop"}]}
+            tested = assistant.test_connection(mock.url, "mock-chat", SECRET)
+            assert tested["ok"] and tested["model"] == "mock-chat"
+            assert tested["runtime_model"] == "openai/mock-chat"
+            mock.responder = lambda payload: (_ for _ in ()).throw(RuntimeError("upstream failed"))
+            try:
+                assistant.test_connection(mock.url, "mock-chat", SECRET)
+                raise AssertionError("test_connection accepted HTTP 500")
+            except ValueError as exc:
+                assert "HTTP 500" in str(exc)
+        finally:
+            mock.close()
     print("Assistant config validation OK")
 
 

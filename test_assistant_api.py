@@ -35,6 +35,18 @@ def check():
             assert status.ok and status.json()['has_key'] and fixture.SECRET not in status.text
             assert 'api_key' not in status.text
             assert status.json()['runtime']['name']=='smolagents'
+            models=post('models',{'base_url':mock.url,'api_key':''},{'Origin':origin})
+            assert models.ok,models.text
+            assert [row['id'] for row in models.json()['models']]==['mock-chat','mock-other']
+            assert post('models',{'base_url':mock.url},{'Origin':origin}).ok
+            mock.responder=lambda payload:{"choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}
+            tested=post('test',{'base_url':mock.url,'model':'mock-chat','api_key':''},{'Origin':origin})
+            assert tested.ok,tested.text
+            assert tested.json()['ok'] and tested.json()['runtime_model']=='openai/mock-chat'
+            assert fixture.SECRET not in tested.text
+            assert post('test',{'base_url':mock.url,'model':''},{'Origin':origin}).status_code==400
+            assert post('models',{'base_url':mock.url,'unexpected':1},{'Origin':origin}).status_code==400
+            mock.requests.clear(); mock.authorizations.clear()
 
             def respond(payload):
                 calls['count']+=1

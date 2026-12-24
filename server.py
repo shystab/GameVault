@@ -106,6 +106,14 @@ class Handler(SimpleHTTPRequestHandler):
                     if set(body)-{'base_url','model','api_key','clear'}:
                         raise ValueError('配置参数无效')
                     result=assistant.configure(body)
+                elif action=='models':
+                    if set(body)-{'base_url','api_key'}:
+                        raise ValueError('模型列表参数无效')
+                    result=assistant.list_models(body.get('base_url'),body.get('api_key'))
+                elif action=='test':
+                    if set(body)-{'base_url','model','api_key'}:
+                        raise ValueError('测试参数无效')
+                    result=assistant.test_connection(body.get('base_url'),body.get('model'),body.get('api_key'))
                 elif action=='run':
                     if 'message' not in body or set(body)-{'message','session_id','scope'}:
                         raise ValueError('对话参数无效')

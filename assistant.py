@@ -13,10 +13,13 @@ import datetime
 import importlib.metadata
 import json
 import logging
+import os
 import re
 import threading
 import uuid
 from urllib.parse import urlsplit
+
+import requests
 
 import ai_capabilities
 import vault
@@ -109,6 +112,125 @@ def _endpoint(value):
             or parsed.query or parsed.fragment:
         raise ValueError("base_url 仅允许 HTTPS、本机 HTTP，或留空由 LiteLLM 选择")
     return value
+
+
+def _normalize_model(model, base_url=""):
+    """Let users type provider-native IDs such as deepseek-flash while keeping LiteLLM routing."""
+    model = str(model or "").strip()
+    if not model:
+        return model
+    try:
+        host = (urlsplit(base_url or "").hostname or "").lower()
+    except ValueError:
+        host = ""
+    if host.endswith("openrouter.ai"):
+        return model if model.startswith("openrouter/") else "openrouter/" + model
+    if host.endswith("deepseek.com"):
+        return model if model.startswith(("deepseek/", "openai/")) else "deepseek/" + model
+    if host.endswith("openai.com"):
+        return model if model.startswith(("openai/", "azure/")) else "openai/" + model
+    if base_url and "/" not in model:
+        return "openai/" + model
+    return model
+
+
+def _friendly_error(value, secret=None):
+    text = _redact_text(value, secret)
+    if os.environ.get("GAMEVAULT_AI_DEBUG") == "1":
+        return text[:800]
+    low = text.lower()
+    if "llm provider not provided" in low or "provider not provided" in low:
+        return "模型 ID 缺少服务商信息。请在设置里选择服务商，或写成 deepseek/模型名 后重试"
+    if any(x in low for x in ("authenticationerror", "invalid api key", "incorrect api key", "unauthorized")):
+        return "API Key 无效或已过期，请检查后重试"
+    if any(x in low for x in ("insufficient balance", "insufficient_quota", "quota exceeded", "billing hard limit")):
+        return "账户余额或额度不足，请检查服务商账户"
+    if any(x in low for x in ("model_not_found", "model not found", "does not exist", "model not exist")):
+        return "模型不存在或当前账号无权使用，请在设置里重新读取并选择模型"
+    if any(x in low for x in ("ratelimit", "rate limit", "too many requests")):
+        return "请求过于频繁或触发限流，请稍后重试"
+    if any(x in low for x in ("timeout", "timed out", "connectionerror", "connection error",
+                              "proxyerror", "connecterror", "failed to connect",
+                              "network is unreachable", "name or service not known", "ssl")):
+        return "连接模型服务失败，请检查网络、接口地址或代理设置"
+    if re.search(r"(?:http\s*)?\b401\b", low):
+        return "API Key 无效或已过期，请检查后重试"
+    if re.search(r"(?:http\s*)?\b402\b", low):
+        return "账户余额或额度不足，请检查服务商账户"
+    if re.search(r"(?:http\s*)?\b404\b", low):
+        return "模型不存在或接口地址不对，请在设置里重新读取模型列表"
+    if re.search(r"(?:http\s*)?\b429\b", low):
+        return "请求过于频繁或触发限流，请稍后重试"
+    if re.search(r"(?:http\s*)?\b500\b", low) or "internal server error" in low:
+        return "模型服务暂时不可用（HTTP 500），请稍后重试"
+    return "模型请求失败：" + text[:300]
+
+
+def _request_config(base_url=None, model=None, api_key=None):
+    old = _read_config()
+    base = _endpoint(base_url if base_url is not None else old.get("base_url", ""))
+    value = model if model is not None else old.get("model", "")
+    if not isinstance(value, str) or not value.strip() or len(value) > 200:
+        raise ValueError("请先填写模型")
+    key = api_key if isinstance(api_key, str) and api_key.strip() else old.get("api_key", "")
+    if not isinstance(key, str) or not key:
+        raise ValueError("请先填写 API Key")
+    return base, value.strip(), key
+
+
+def list_models(base_url=None, api_key=None):
+    old = _read_config()
+    base = _endpoint(base_url if base_url is not None else old.get("base_url", ""))
+    key = api_key if isinstance(api_key, str) and api_key.strip() else old.get("api_key", "")
+    if not isinstance(key, str) or not key:
+        raise ValueError("请先填写 API Key")
+    target = (base or "https://api.openai.com/v1").rstrip("/")
+    if target.endswith("/chat/completions"):
+        target = target[:-len("/chat/completions")]
+    if not target.endswith("/models"):
+        target += "/models"
+    try:
+        response = requests.get(target, headers={"Authorization": "Bearer " + key,
+                                                 "Accept": "application/json"}, timeout=20)
+    except Exception as exc:
+        raise ValueError(_friendly_error(exc, key)) from None
+    if response.status_code != 200:
+        raise ValueError(_friendly_error("HTTP " + str(response.status_code) + " " + response.text[:300], key))
+    try:
+        payload = response.json()
+    except Exception:
+        raise ValueError("模型列表响应格式无效") from None
+    rows = payload.get("data") if isinstance(payload, dict) else payload
+    models = []
+    seen = set()
+    if isinstance(rows, list):
+        for row in rows:
+            item_id = row.get("id") if isinstance(row, dict) else row
+            if not isinstance(item_id, str) or not item_id.strip() or item_id.strip() in seen:
+                continue
+            seen.add(item_id.strip())
+            name = row.get("name") if isinstance(row, dict) and isinstance(row.get("name"), str) else ""
+            models.append({"id": item_id.strip(), "name": name[:120]})
+    return {"base_url": base, "models": models}
+
+
+def test_connection(base_url=None, model=None, api_key=None):
+    if litellm is None:
+        raise RuntimeError("LiteLLM 运行时尚未安装")
+    base, raw_model, key = _request_config(base_url, model, api_key)
+    runtime_model = _normalize_model(raw_model, base)
+    kwargs = {"model": runtime_model, "api_key": key,
+              "messages": [{"role": "user", "content": "只回复 OK"}],
+              "max_tokens": 8, "temperature": 0, "timeout": 25}
+    if base:
+        kwargs["api_base"] = base
+    try:
+        response = litellm.completion(**kwargs)
+        if not getattr(response, "choices", None):
+            raise RuntimeError("响应缺少 choices")
+    except Exception as exc:
+        raise ValueError(_friendly_error(exc, key)) from None
+    return {"ok": True, "model": raw_model, "runtime_model": runtime_model}
 
 
 def config_status():
@@ -450,8 +572,8 @@ def _record_rejected_tool_calls(runtime, memory_step, agent):
 
 
 def _create_runtime(session_id, cfg):
-    model_args = {"model_id": cfg["model"], "api_key": cfg["api_key"],
-                  "timeout": 90, "retry": False}
+    model_args = {"model_id": _normalize_model(cfg["model"], cfg["base_url"]),
+                  "api_key": cfg["api_key"], "timeout": 90, "retry": False}
     if cfg["base_url"]:
         model_args["api_base"] = cfg["base_url"]
     try:
@@ -468,7 +590,7 @@ def _create_runtime(session_id, cfg):
         )
         return runtime
     except Exception as exc:
-        raise RuntimeError("Agent 初始化失败: " + _redact_text(exc, cfg["api_key"])) from None
+        raise RuntimeError("Agent 初始化失败: " + _friendly_error(exc, cfg["api_key"])) from None
 
 
 def _get_or_create_runtime(session_id, cfg):
@@ -524,7 +646,7 @@ def _worker(job, runtime, cfg):
         if job["_stop"].is_set():
             _set_state(job, "stopped", job.get("_interrupt_error") or "任务已停止", cfg["api_key"])
         else:
-            _set_state(job, "error", _redact_text(exc, cfg["api_key"]), cfg["api_key"])
+            _set_state(job, "error", _friendly_error(exc, cfg["api_key"]), cfg["api_key"])
     finally:
         with _jobs_lock:
             job["updated_at"] = _now()

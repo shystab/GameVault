@@ -50,8 +50,25 @@ async function toggleTitle(){
 }
 const compact=ref(localStorage.compactDisplay==='true')
 const config=ref(''),copyStatus=ref('')
-const aiConfigured=ref(false),aiHasKey=ref(false),aiBase=ref(''),aiModel=ref('')
-const aiKey=ref(''),aiConfigStatus=ref(''),aiSaving=ref(false)
+const aiProviders=[{id:'deepseek',label:'DeepSeek',base:'https://api.deepseek.com'},{id:'openai',label:'OpenAI',base:'https://api.openai.com/v1'},{id:'openrouter',label:'OpenRouter',base:'https://openrouter.ai/api/v1'},{id:'custom',label:'自定义（OpenAI 兼容）',base:''}] as const
+const aiConfigured=ref(false),aiHasKey=ref(false),aiBase=ref(''),aiModel=ref(''),aiProvider=ref('deepseek')
+const aiKey=ref(''),aiConfigStatus=ref(''),aiSaving=ref(false),aiTesting=ref(false),aiLoadingModels=ref(false)
+const aiModels=ref<{id:string,name:string}[]>([])
+function providerBase(id:string){return aiProviders.find(p=>p.id===id)?.base||''}
+function inferProvider(base:string,model:string){
+  const b=(base||'').toLowerCase(),m=(model||'').toLowerCase()
+  if(b.includes('deepseek.com'))return 'deepseek'
+  if(b.includes('openai.com'))return 'openai'
+  if(b.includes('openrouter.ai'))return 'openrouter'
+  if(m.startsWith('deepseek/'))return 'deepseek'
+  if(m.startsWith('openai/'))return 'openai'
+  if(m.startsWith('openrouter/'))return 'openrouter'
+  return base?'custom':'deepseek'
+}
+function onProviderChange(){
+  aiBase.value=providerBase(aiProvider.value)
+  aiModels.value=[];aiConfigStatus.value=''
+}
 async function loadAI(){
   try{
     const r=await fetch('/api/assistant/status')
@@ -59,7 +76,31 @@ async function loadAI(){
     const state=await r.json()
     aiConfigured.value=!!state.configured;aiHasKey.value=!!state.has_key
     aiBase.value=state.base_url||'';aiModel.value=state.model||''
+    if(!aiBase.value&&!aiModel.value&&!aiHasKey.value){aiProvider.value='deepseek';aiBase.value=providerBase('deepseek')}
+    else aiProvider.value=inferProvider(aiBase.value,aiModel.value)
   }catch{aiConfigured.value=false}
+}
+async function loadModels(){
+  aiLoadingModels.value=true;aiConfigStatus.value='正在读取模型列表…'
+  try{
+    const r=await fetch('/api/assistant/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_url:aiBase.value,api_key:aiKey.value})})
+    const data=await r.json()
+    if(!r.ok)throw Error(data.error||'读取模型失败')
+    aiModels.value=Array.isArray(data.models)?data.models:[]
+    aiConfigStatus.value=aiModels.value.length?`已读取 ${aiModels.value.length} 个模型，可在输入框中选择`:'服务商返回了空模型列表，可直接输入模型名'
+  }catch(e){aiConfigStatus.value=(e as Error).message}
+  finally{aiLoadingModels.value=false}
+}
+async function testAI(){
+  if(!aiModel.value.trim()){aiConfigStatus.value='请先选择或填写模型';return}
+  aiTesting.value=true;aiConfigStatus.value='正在测试连接…'
+  try{
+    const r=await fetch('/api/assistant/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_url:aiBase.value,model:aiModel.value,api_key:aiKey.value})})
+    const data=await r.json()
+    if(!r.ok)throw Error(data.error||'测试失败')
+    aiConfigStatus.value='连接成功，模型可用'
+  }catch(e){aiConfigStatus.value=(e as Error).message}
+  finally{aiTesting.value=false}
 }
 async function saveAI(){
   aiSaving.value=true;aiConfigStatus.value=''
@@ -79,7 +120,8 @@ async function clearAI(){
     const r=await fetch('/api/assistant/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clear:true})})
     const data=await r.json()
     if(!r.ok)throw Error(data.error||'停用失败')
-    aiKey.value='';aiConfigured.value=false;aiHasKey.value=false
+    aiKey.value='';aiConfigured.value=false;aiHasKey.value=false;aiModels.value=[]
+    aiProvider.value='deepseek';aiBase.value=providerBase('deepseek');aiModel.value=''
     aiConfigStatus.value='已停用并清除 Key'
   }catch(e){aiConfigStatus.value=(e as Error).message}
   finally{aiSaving.value=false}
@@ -90,7 +132,7 @@ async function density(value:boolean){
   compact.value=value
 }
 async function preferences(){
-  copyStatus.value='';aiConfigStatus.value='';aiKey.value=''
+  copyStatus.value='';aiConfigStatus.value='';aiKey.value='';aiModels.value=[]
   await loadAI()
   settings.value?.showModal()
   settings.value!.scrollTop=0
@@ -244,12 +286,24 @@ onMounted(async()=>{
     </section>
     <details class="aiSettings"><summary>内置 AI 助手（可选）</summary>
       <form class="aiConfig" @submit.prevent="saveAI">
-        <p>由 smolagents 的 LiteLLM 模型层适配供应商。可填写 DeepSeek、OpenAI 或其他 LiteLLM 模型 ID；自定义 OpenAI 兼容服务可再填写接口地址。作品资料和本地路径会发送给你选择的模型。</p>
-        <label>接口地址（可选）<input v-model="aiBase" type="url" maxlength="2048" placeholder="https://your-openai-compatible-endpoint/v1"></label>
-        <label>LiteLLM 模型 ID<input v-model="aiModel" required maxlength="200" placeholder="deepseek/deepseek-chat 或 openai/gpt-4o"></label>
-        <label>API Key<input v-model="aiKey" type="password" autocomplete="new-password" maxlength="512" :placeholder="aiHasKey?'留空保留已保存的 Key':'输入自己的 API Key'"></label>
+        <p>选择服务商并填入自己的 API Key，模型可以自动读取。DeepSeek、OpenAI 或其他 OpenAI 兼容接口都可以；作品资料和本地路径会发送给你选择的模型。</p>
+        <label>服务商<select v-model="aiProvider" @change="onProviderChange"><option v-for="p in aiProviders" :key="p.id" :value="p.id">{{p.label}}</option></select></label>
+        <label>接口地址<input v-model="aiBase" type="url" maxlength="2048" :placeholder="aiProvider==='custom'?'https://your-provider.example/v1':'默认接口地址'"></label>
+        <label>API Key<input v-model="aiKey" type="password" autocomplete="new-password" maxlength="512" :placeholder="aiHasKey?'已保存（留空保持不变）':'输入自己的 API Key'"></label>
+        <label>模型
+          <div class="aiModelRow">
+            <input v-model="aiModel" list="aiModelOptions" required maxlength="200" placeholder="可手动输入，或点右侧读取模型列表">
+            <datalist id="aiModelOptions"><option v-for="m in aiModels" :key="m.id" :value="m.id">{{m.name||m.id}}</option></datalist>
+            <button type="button" :disabled="aiLoadingModels||aiSaving" @click="loadModels">{{aiLoadingModels?'读取中…':'读取模型'}}</button>
+          </div>
+        </label>
+        <small v-if="aiModels.length">已读取 {{aiModels.length}} 个模型，可从列表选择；不需要手动加服务商前缀。</small>
         <small>Key 只保存在本目录的 ai.private.json，不回显、不进入日志或发布包。</small>
-        <div class="row"><button class="accent" type="submit" :disabled="aiSaving">保存配置</button><button v-if="aiHasKey" type="button" :disabled="aiSaving" @click="clearAI">停用并清除 Key</button></div>
+        <div class="row">
+          <button class="accent" type="submit" :disabled="aiSaving||aiTesting">保存配置</button>
+          <button type="button" :disabled="aiSaving||aiTesting||!aiModel.trim()" @click="testAI">{{aiTesting?'测试中…':'测试连接'}}</button>
+          <button v-if="aiHasKey" type="button" :disabled="aiSaving" @click="clearAI">停用并清除 Key</button>
+        </div>
         <small role="status">{{aiConfigStatus}}</small>
       </form>
     </details>

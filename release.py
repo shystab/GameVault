@@ -30,6 +30,7 @@ def build(tauri=False):
         '--distpath',str(APP.parent),'--workpath',str(WORK/'work'),
         *(['--collect-all','pytauri_wheel','--collect-all','pytauri','--copy-metadata','pytauri-wheel',
            '--collect-all','smolagents','--collect-all','litellm',
+           '--collect-all','tiktoken','--collect-all','tiktoken_ext',
            '--copy-metadata','smolagents','--copy-metadata','litellm',
            '--contents-directory','_runtime','tauri_desktop.py'] if tauri else ['desktop.py'])],cwd=ROOT,check=True)
 

@@ -146,18 +146,24 @@ def check():
                     js("document.querySelector('.aiSettings summary').click()")
                     wait("document.querySelector('.aiSettings').open")
                     time.sleep(.25)  # Let preferences() finish loading the current model state.
-                    selectors = ['.aiConfig input[type=url]', '.aiConfig label:nth-of-type(2) input',
-                                 '.aiConfig input[type=password]']
-                    values = [mock.url, 'openai/mock-chat', fixture.SECRET]
+                    js("(()=>{const e=document.querySelector('.aiConfig select');e.value='custom';e.dispatchEvent(new Event('change',{bubbles:true}))})()")
+                    selectors = ['.aiConfig input[type=url]', '.aiConfig input[type=password]', '.aiModelRow input']
+                    values = [mock.url, fixture.SECRET, 'mock-chat']
                     for selector, value in zip(selectors, values):
                         js("(()=>{const e=document.querySelector(" + json.dumps(selector) + ");"
                            "e.value=" + json.dumps(value) + ";e.dispatchEvent(new Event('input',{bubbles:true}))})()")
                     entered = js("[...document.querySelectorAll('.aiConfig input')].map(e=>({type:e.type,value:e.value,valid:e.checkValidity()}))")
                     assert [row['value'] for row in entered] == values, entered
                     assert all(row['valid'] for row in entered), entered
+                    js("[...document.querySelectorAll('.aiConfig button')].find(b=>b.textContent.includes('读取模型')).click()")
+                    wait("document.querySelector('.aiConfig [role=status]').textContent.includes('已读取 2 个模型')")
+                    assert js("document.querySelectorAll('#aiModelOptions option').length") == 2
+                    js("[...document.querySelectorAll('.aiConfig button')].find(b=>b.textContent.includes('测试连接')).click()")
+                    wait("document.querySelector('.aiConfig [role=status]').textContent.includes('连接成功')")
                     js("document.querySelector('.aiConfig').requestSubmit()")
                     wait("document.querySelector('.aiConfig [role=status]').textContent.includes('已保存，可以使用')")
                     assert js("document.querySelector('.aiConfig input[type=password]').value") == ''
+                    assert js("document.querySelector('.aiModelRow input').value") == 'mock-chat'
                     no_secret()
                     js("document.querySelector('.prefs [aria-label=关闭设置]').click()")
 

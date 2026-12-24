@@ -106,7 +106,7 @@ function commandText(command:string){
 async function execute(raw:string){
   if(raw==='/clear'){clearScreen();return}
   if(raw==='/help'){helpVisible.value=!helpVisible.value;return}
-  if(raw==='/model'){notice.value=status.value.configured?`当前模型：${status.value.model} · ${status.value.base_url||'由 LiteLLM 选择供应商接口'}`:'尚未配置模型，请打开模型设置。';return}
+  if(raw==='/model'){notice.value=status.value.configured?`当前模型：${status.value.model} · ${status.value.base_url||'默认接口'}`:'尚未配置模型，请打开模型设置。';return}
   if(raw==='/undo'){await undo();return}
   if(raw.startsWith('/')){
     if(!commands.includes(raw)){notice.value='未知命令。输入 /help 查看可用命令。';return}
@@ -249,7 +249,7 @@ defineExpose({open})
       <div class="termBoot"><span>GameVault collection shell</span><span>输入 /help 查看命令；直接输入中文也可以。</span></div>
       <div v-if="!status.configured" class="termSetup">
         <p><span>!</span> agent runtime is not configured</p>
-        <p>填写 LiteLLM 模型 ID 和自己的 API Key 后即可使用。入口不会因未配置而消失。</p>
+        <p>在设置中选好服务商、填写自己的 API Key 并选择模型后即可使用。入口不会因未配置而消失。</p>
         <button type="button" @click="configure">打开模型设置<ChevronRight/></button>
       </div>
       <div v-if="status.runtime&& !status.runtime.available" class="termError">桌面运行时缺少 smolagents，请重新安装依赖或使用完整打包版本。</div>

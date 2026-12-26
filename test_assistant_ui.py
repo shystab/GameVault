@@ -191,7 +191,8 @@ def check():
                     wait("document.querySelectorAll('.termMenu button').length===8")
                     key('ArrowDown')
                     key('Tab')
-                    wait("document.querySelector('.termInput textarea').value==='/import'")
+                    wait("document.querySelector('.termNotice')?.textContent.includes('请先使用上方按钮选择目录')")
+                    assert js("document.querySelector('.termInput textarea').value") == ''
                     set_draft('/')
                     key('Escape')
                     wait("!document.querySelector('.termMenu') && document.querySelector('.assistant').open")
@@ -226,9 +227,10 @@ def check():
                     send('/help')
                     wait("!!document.querySelector('.termHelp')")
                     assert '/import' in js("document.querySelector('.termHelp').textContent")
-                    set_draft('/mis')
+                    set_draft('/mod')
                     key('Tab')
-                    assert js("document.querySelector('.termInput textarea').value") == '/missing'
+                    wait("document.querySelector('.termNotice')?.textContent.includes('当前模型')")
+                    assert js("document.querySelector('.termInput textarea').value") == ''
                     set_draft('')
                     key('ArrowUp')
                     assert js("document.querySelector('.termInput textarea').value") == '/help'

@@ -37,6 +37,9 @@ export function setupEditor({api,esc,series,meta,studios,href}){
       '<label>选择封面<input type="file" name="cover" accept="image/png,image/jpeg,image/webp"></label>'+
       '<button type="button" hidden class="revert">取消更换</button><small>PNG · JPEG · WebP　≤ 8 MB</small></div>'+
       '<div class="formGrid">'+basic.map(cell).join('')+'</div></div>'+
+      (c?'<div class="galleryEdit"><div class="row"><h3>游戏画廊</h3><label class="galleryAdd">添加截图<input type="file" id="galleryAdd" multiple accept="image/png,image/jpeg,image/webp"></label></div>'+
+      '<div class="galleryGrid">'+(c.assets?.shots||[]).map(f=>'<figure><img loading="lazy" alt="截图" src="/thumb?id='+encodeURIComponent(c.id)+'&f='+encodeURIComponent(f.replace(/\.[^.]+$/,'')+'.webp')+'"><figcaption><button type="button" data-gallery-cover="'+esc(f)+'">设为封面</button><button type="button" data-gallery-remove="'+esc(f)+'">删除</button></figcaption></figure>').join('')+'</div>'+
+      '<small>可添加多张 PNG / JPEG / WebP（每张 ≤ 8 MB），最多保留 40 张；操作立即保存，可撤销。</small></div>':'')+
       '<details class="extra"><summary>更多字段</summary>'+
       '<div class="formGrid">'+advanced.map(cell).join('')+'</div>'+
       '<h3>商店与官网</h3><div class="formGrid">'+
@@ -73,6 +76,27 @@ export function setupEditor({api,esc,series,meta,studios,href}){
         revert.click()
         form.querySelector('output').textContent=error.message
       }
+    }
+    if(c&&form.querySelector('.galleryEdit')){
+      const out=form.querySelector('output')
+      const galleryAction=async body=>{
+        try{await api('gallery',{id:c.id,expected:c.revision,...body});location.reload()}
+        catch(error){out.textContent=error.message}
+      }
+      form.querySelector('#galleryAdd').onchange=async e=>{
+        const files=[...e.target.files||[]].slice(0,16)
+        if(!files.length)return
+        try{
+          const add=[];for(const file of files)add.push(await attachment(file))
+          out.textContent='正在保存图片…'
+          await galleryAction({add})
+        }catch(error){out.textContent=error.message;e.target.value=''}
+      }
+      form.querySelectorAll('[data-gallery-cover]').forEach(b=>b.onclick=()=>galleryAction({cover:b.dataset.galleryCover}))
+      form.querySelectorAll('[data-gallery-remove]').forEach(b=>b.onclick=()=>{
+        if(confirm('删除这张截图？'))
+          galleryAction({remove:[b.dataset.galleryRemove]})
+      })
     }
     const initial=new FormData(form)
     form.onsubmit=async event=>{

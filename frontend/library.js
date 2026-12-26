@@ -133,7 +133,7 @@ function show(c){
   const siblings=c.series_id?cards.filter(x=>x.id!==c.id&&x.series_id===c.series_id&&!x.archived&&!x.duplicate_of&&x.status!=='ignored'):[]
   const large=pic(c,false)
   detail.innerHTML=`<div class="detailNav"><button data-close>←　返回</button>
-    <span>${pos>=0&&visible.length>1?(pos+1)+' / '+visible.length:''}</span><button id="editCard">编辑资料</button>
+    <span>${pos>=0&&visible.length>1?(pos+1)+' / '+visible.length:''}</span><button id="editCard">编辑资料</button><button id="shelfFromDetail">全屏浏览</button>
     ${desktop||c.can_undo?`<details class="more"><summary aria-label="更多操作">•••</summary><div>
     ${desktop&&!c.archived?'<button id="bind">关联目录</button>':''}
     ${c.can_undo?'<button data-card="undo">撤销上次修改</button>':''}
@@ -222,6 +222,7 @@ document.onclick=async e=>{
   if('index'in d){inputs[d.index].checked=false;if(!inputs.some(x=>x.name==='状态'&&x.checked))inputs[0].checked=true;render()}
   if(d.next)location.replace(href('game',visible[(visible.indexOf(current)+Number(d.next)+visible.length)%visible.length].id))
   if(b.id==='editCard')openEditor(current)
+  if(b.id==='shelfFromDetail'){detail.close();view.shelf?.open(current.id)}
   if(b.id==='bind'){
     const r=await api('bind',{id:current.id})
     if(r.changed)location.reload()

@@ -126,17 +126,20 @@ def _store_image(terms):
 def image_search(query):
     if not isinstance(query,str) or not 0<len(query.strip())<=180:
         raise ValueError("需要简短的公开关键词")
-    parser=ImageResults()
-    try:
-        response,session=assistant_web._get("https://cn.bing.com/images/search",params={"q":query,"adlt":"strict"},timeout=15)
-        try:
-            response.raise_for_status()
-            parser.feed(response.content[:2000000].decode("utf8","replace"))
-        finally:
-            session.close()
-    except requests.RequestException:
-        pass
     terms = _terms(query)
+    parser=ImageResults()
+    for search_query in dict.fromkeys([" ".join(terms).strip() if terms else query.strip(), query.strip()]):
+        if not search_query or parser.rows:
+            continue
+        try:
+            response,session=assistant_web._get("https://cn.bing.com/images/search",params={"q":search_query,"adlt":"strict"},timeout=15)
+            try:
+                response.raise_for_status()
+                parser.feed(response.content[:2000000].decode("utf8","replace"))
+            finally:
+                session.close()
+        except requests.RequestException:
+            pass
     related = [r for r in parser.rows if _match(terms,r["title"])]
     if related:
         return {"candidates":related}

@@ -113,8 +113,9 @@ function keys(e:KeyboardEvent){
   if(e.key==='Enter'&&!(e.target as HTMLElement).closest('button')){e.preventDefault();visit();return}
   wake()
 }
-async function open(){
-  index.value=0;direction.value=1;loaded.value=false;failed.value=false;manuallyHidden.value=false;uiVisible.value=true
+async function open(startId?:string){
+  const at=startId?props.items.findIndex(x=>x.id===startId):-1
+  index.value=at>=0?at:0;direction.value=1;loaded.value=false;failed.value=false;manuallyHidden.value=false;uiVisible.value=true
   dialog.value?.showModal();dialog.value?.focus({preventScroll:true})
   await nextTick()
   const img=dialog.value?.querySelector<HTMLImageElement>('.immersiveArt')

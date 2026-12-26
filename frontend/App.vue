@@ -195,7 +195,7 @@ onMounted(async()=>{
       if(action)command(action)
     })
     await nextTick()
-    await start({page,firm,items,collection,empty,filters,attachWindow,viewer:viewer.value})
+    await start({page,firm,items,collection,empty,filters,attachWindow,viewer:viewer.value,shelf:shelf.value})
     ready.value=true
   }catch(e){error.value=String(e)}
 })

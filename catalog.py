@@ -219,6 +219,71 @@ def change(v,action,id='',patch=None,*,expected=None,dry_run=False,manual=False,
     return result
 
 
+def change_gallery(v,id,add=None,remove=None,cover=None,expected=None):
+    """Add/remove user screenshots or pick a screenshot as cover, with history and thumbnails."""
+    from PIL import Image, ImageOps
+    if id not in v.card_ids():
+        raise ValueError('请提供准确名片 ID')
+    old=v.load_card(id)
+    if expected and revision(old)!=expected:
+        raise ValueError('名片已被修改，请刷新后重试')
+    add=add or [];remove=remove or []
+    if not isinstance(add,list) or not isinstance(remove,list) or len(add)>16 or len(remove)>40:
+        raise ValueError('图片数量无效')
+    c=copy.deepcopy(old); assets=c.setdefault('assets',{'cover':'','shots':[]})
+    shots=list(assets.get('shots') or [])
+    if cover and cover!=assets.get('cover') and cover not in shots:
+        raise ValueError('封面来源无效')
+    for name in remove:
+        if not isinstance(name,str) or name not in shots:
+            raise ValueError('截图不存在')
+    dest=Path(v.ASSETS)/id
+    if dest.resolve()!=dest or (dest/'thumb').is_symlink():
+        raise ValueError('图片目录无效')
+    staged=[];new_names=[]
+    with tempfile.TemporaryDirectory(dir=v.BASE) as temp:
+        for value in add:
+            if not isinstance(value,str) or not 0<len(value)<=11000000:
+                raise ValueError('单张图片需小于 8 MB')
+            try:
+                data=io.BytesIO(base64.b64decode(value,validate=True))
+                key=uuid.uuid4().hex
+                path=Path(temp)/(key+'-image.webp')
+                with Image.open(data) as im:
+                    if im.width*im.height>36000000:
+                        raise ValueError('图片过大')
+                    image=ImageOps.exif_transpose(im).convert('RGB')
+                    image.save(path,quality=94)
+                    image.thumbnail((480,720))
+                    thumb=Path(temp)/(key+'-small.webp')
+                    image.save(thumb,quality=84)
+            except ValueError:
+                raise
+            except Exception:
+                raise ValueError('图片无效，请使用 PNG、JPEG 或 WebP') from None
+            staged.extend([(path,dest/path.name),(thumb,dest/'thumb'/path.name)])
+            new_names.append(path.name)
+        remaining=[s for s in shots if s not in remove]
+        if len(remaining)+len(new_names)>40:
+            raise ValueError('截图最多保留 40 张')
+        assets['shots']=remaining+new_names
+        if assets.get('cover') in remove:
+            assets['cover']=''
+        if cover:
+            assets['cover']=cover
+        for src,out in staged:
+            out.parent.mkdir(parents=True,exist_ok=True)
+            src.replace(out)
+    log=history(v,id)
+    stack=v.read(log) if log.exists() else []
+    stack.append(old)
+    log.parent.mkdir(exist_ok=True)
+    v.write(log,stack[-20:])
+    c['updated']=v.now()
+    v.write(Path(v.card_path(id)),c)
+    v.cmd_export(None)
+    return dict(id=id,revision=revision(c),assets=c['assets'])
+
 def firms(cards,studios):
     """Use explicit names or unambiguous exact matches. Never split legacy strings."""
     by_id={row['id']:row for row in studios}

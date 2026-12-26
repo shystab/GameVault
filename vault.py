@@ -350,7 +350,7 @@ def cmd_scan(args):
 # ---------------- guided import ----------------
 IMPORT_FIELDS = {'title_cn', 'title_jp', 'dev', 'developers', 'publisher', 'publishers',
                  'release', 'genres', 'langs', 'platforms', 'aliases', 'desc', 'notes',
-                 'rating', 'links'}
+                 'rating', 'links', 'sources'}
 
 
 def registered_paths():
@@ -457,7 +457,8 @@ def import_game(path, root=None, patch=None, cover=None):
     if patch is None:
         patch = {}
     if not isinstance(patch, dict) or set(patch) - IMPORT_FIELDS:
-        raise ValueError('导入字段无效')
+        invalid = sorted(set(patch) - IMPORT_FIELDS) if isinstance(patch, dict) else []
+        raise ValueError('导入字段无效' + ('：' + '、'.join(invalid) if invalid else ''))
     if cover is not None and (not isinstance(cover, str) or not cover):
         raise ValueError('封面数据无效')
     for k in ('title_cn', 'title_jp', 'dev', 'publisher', 'release', 'desc', 'notes'):

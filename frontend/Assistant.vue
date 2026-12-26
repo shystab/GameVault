@@ -76,8 +76,8 @@ const menu=computed(()=>{
 })
 watch(draft,()=>{selected.value=0;dismissed.value=false},{flush:'sync'})
 function complete(command:string){
-  draft.value=command
-  input.value?.focus()
+  draft.value=''
+  void execute(command)
 }
 function resetFont(){fontSize.value=16;localStorage.terminalFont='16'}
 function shortcuts(e:KeyboardEvent){
@@ -237,7 +237,7 @@ async function execute(raw:string){
     if(['/import','/scan'].includes(raw)&&!scope.value){notice.value='请先使用上方按钮选择目录或 EXE。';return}
   }
   if(!status.value.configured){notice.value='请先完成模型配置。';return}
-  const message=commandText(raw)||raw
+  const message=raw
   busy.value=true;error.value='';notice.value='';helpVisible.value=false
   try{
     const image=picture.value?await encodeImage(picture.value):undefined
@@ -257,7 +257,7 @@ function newSession(){
 async function send(){
   const raw=draft.value.trim()||(picture.value?'请识别这张截图中的游戏，给出线索，不要写入。':'')
   if(!raw||busy.value||active.value)return
-  if(menu.value.length){complete(menu.value[selected.value]);return}
+  if(menu.value.length){draft.value='';await execute(menu.value[selected.value]);return}
   history.value=[...history.value.filter(row=>row!==raw),raw].slice(-50)
   localStorage.aiTerminalHistory=JSON.stringify(history.value)
   historyIndex=history.value.length

@@ -9,6 +9,7 @@ import json
 import subprocess, re, vault
 import assistant
 import assistant_web
+import catalog
 from pathlib import Path
 import uuid
 
@@ -95,7 +96,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(403,dict(error='来源无效'))
         try:
             size = int(self.headers.get('Content-Length',0))
-            limit = 12000000 if self.path in ('/api/card','/api/studio','/api/assistant/run') else (16384 if self.path.startswith('/api/assistant/') else 8192)
+            limit = 60000000 if self.path=='/api/gallery' else (12000000 if self.path in ('/api/card','/api/studio','/api/assistant/run') else (16384 if self.path.startswith('/api/assistant/') else 8192))
             if self.headers.get_content_type()!='application/json' or not 0<size<=limit:
                 raise ValueError('请求格式错误')
             body = json.loads(self.rfile.read(size))
@@ -145,6 +146,11 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError('无效的厂商请求')
                 with lock:
                     result=vault.studio_profile(**body)
+            elif self.path=='/api/gallery':
+                if set(body)-{'id','expected','add','remove','cover'} or self.headers.get('Origin')!='http://'+host:
+                    raise ValueError('无效的图片编辑请求')
+                with lock:
+                    result=catalog.change_gallery(vault,**body)
             elif self.path=='/api/card':
                 if set(body)-{'action','id','patch','expected','cover','dry_run'} or self.headers.get('Origin')!='http://'+host:
                     raise ValueError('无效的编辑请求')

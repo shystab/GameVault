@@ -33,7 +33,7 @@ sys.modules[spec.name]=vault
 spec.loader.exec_module(vault)
 
 lookup = _load('lookup','lookup.py')
-TOOL_DEFS = [
+TOOL_DEFS = [vault.research.QUERY,
     {
         'name': 'find_game',
         'description': '查游戏线索：先返回 GameLookup 命中依据（matched 含字段、值与证据极性），默认再搜 DLsite 和 Steam。两个开关设 false 可离线仅查线索库。note 可能记录同名误认，不可直接认定作品。',
@@ -201,18 +201,9 @@ def call_tool(name, args):
     if name == 'find_game':
         if not isinstance(args.get('query'),str) or set(args)-{'query','dlsite','steam'} or any(not isinstance(v,bool) for k,v in args.items() if k!='query'):
             raise ValueError('工具参数错误')
-        res = [dict(entry,source='lookup',title=entry.get('title_cn')) for entry in lookup.search(args['query'])]
-        if args.get('dlsite', True):
-            try:
-                res += find.dl_search(args['query'])
-            except Exception as e:
-                res.append({'source': 'dlsite', 'error': str(e)[:100]})
-        if args.get('steam', True):
-            try:
-                res += find.steam_search(args['query'])
-            except Exception as e:
-                res.append({'source': 'steam', 'error': str(e)[:100]})
-        return res
+        return vault.research.find_game(find, lookup, **args)
+    if name == 'vault_query':
+        return vault.research.query(vault.all_cards(), **args)
     if name == 'dlsite_probe':
         return dls.probe(args['rj'])
     if name == 'steam_probe':
@@ -228,7 +219,7 @@ def call_tool(name, args):
         c = vault.load_card(cid)
         if not c:
             raise RuntimeError('找不到名片: ' + args['id'])
-        return c
+        return dict(c, revision=vault.catalog.revision(c))
     if name == 'vault_card':
         if set(args)-{'action','id','patch','dry_run','expected'}:
             raise ValueError('不支持此参数')

@@ -152,8 +152,11 @@ def check():
                     for selector, value in zip(selectors, values):
                         js("(()=>{const e=document.querySelector(" + json.dumps(selector) + ");"
                            "e.value=" + json.dumps(value) + ";e.dispatchEvent(new Event('input',{bubbles:true}))})()")
+                    optional = [mock.url, 'demo']
+                    js("[...document.querySelectorAll('.optionalAI input')].forEach((el,i)=>{el.value="+
+                       json.dumps(optional)+"[i];el.dispatchEvent(new Event('input',{bubbles:true}))})")
                     entered = js("[...document.querySelectorAll('.aiConfig input')].map(e=>({type:e.type,value:e.value,valid:e.checkValidity()}))")
-                    assert [row['value'] for row in entered] == values, entered
+                    assert [row['value'] for row in entered] == values+optional, entered
                     assert all(row['valid'] for row in entered), entered
                     js("[...document.querySelectorAll('.aiConfig button')].find(b=>b.textContent.includes('读取模型')).click()")
                     wait("document.querySelector('.aiConfig [role=status]').textContent.includes('已读取 2 个模型')")
@@ -164,23 +167,48 @@ def check():
                     wait("document.querySelector('.aiConfig [role=status]').textContent.includes('已保存，可以使用')")
                     assert js("document.querySelector('.aiConfig input[type=password]').value") == ''
                     assert js("document.querySelector('.aiModelRow input').value") == 'mock-chat'
+                    assert js("document.querySelectorAll('.optionalAI').length")== 1
+                    assert assistant.status()["mcp_tools"] == "demo" and "has_vision_key" not in assistant.status()
                     no_secret()
                     js("document.querySelector('.prefs [aria-label=关闭设置]').click()")
 
                     js("document.querySelector('#assistant').click()")
                     wait("document.querySelector('.assistant').open && !document.querySelector('.termSetup')")
-                    wait("document.querySelector('.termRuntime').textContent.includes('smolagents')")
+                    wait("document.querySelector('.termRuntime').title.includes('smolagents')")
                     assert not js("document.querySelector('.termInput textarea').disabled")
                     js("document.querySelector('[aria-label=全屏终端]').click()")
                     wait("document.querySelector('.assistant').classList.contains('expanded')")
                     js("document.querySelector('[aria-label=退出全屏]').click()")
                     wait("!document.querySelector('.assistant').classList.contains('expanded')")
 
+                    assert not js("document.querySelector('.termQuick')!==null")
+                    assert js("getComputedStyle(document.querySelector('.termInput textarea')).fontSize") == '16px'
+                    key('+', ctrl=True)
+                    wait("getComputedStyle(document.querySelector('.termLog')).fontSize==='17px'")
+                    key('0', ctrl=True)
+                    wait("getComputedStyle(document.querySelector('.termLog')).fontSize==='16px'")
+                    set_draft('/')
+                    wait("document.querySelectorAll('.termMenu button').length===8")
+                    key('ArrowDown')
+                    key('Tab')
+                    wait("document.querySelector('.termInput textarea').value==='/import'")
+                    set_draft('/')
+                    key('Escape')
+                    wait("!document.querySelector('.termMenu') && document.querySelector('.assistant').open")
+                    send('/new')
+                    wait("document.querySelector('.termNotice')?.textContent.includes('已开始新会话')")
+                    js("(()=>{const dt=new DataTransfer();dt.items.add(new File(['fixture'],'fixture.png',{type:'image/png'}));"
+                       "document.querySelector('.assistant').dispatchEvent(new DragEvent('drop',{dataTransfer:dt}))})()")
+                    wait("document.querySelector('.pictureTag')?.textContent.includes('fixture.png')")
+                    js("document.querySelector('.pictureTag button').click()")
+                    wait("!document.querySelector('.pictureTag')")
                     # Enter sends; tool arguments and results are visible on demand.
                     send('报告缺口')
                     wait("[...document.querySelectorAll('.termAnswer pre')].at(-1)?.textContent==='界面闭环完成'")
                     assert js("document.querySelectorAll('.termUser').length") == 1
                     assert js("document.querySelectorAll('.termStep.success').length") == 1
+                    assert not js("document.querySelector('.termTrace').open")
+                    js("document.querySelector('.termTrace>summary').click()")
                     js("document.querySelector('.termStep summary').click()")
                     wait("document.querySelector('.termStep').open")
                     assert 'vault_missing' in js("document.querySelector('.termStep').textContent")
@@ -223,6 +251,7 @@ def check():
                     send('停止任务')
                     assert blocked.wait(8)
                     wait("[...document.querySelectorAll('.termHints button')].some(b=>b.textContent.includes('停止')&&!b.disabled)")
+                    wait("!!document.querySelector('.termProgress')")
                     key('c', ctrl=True)
                     current_id = next(reversed(assistant._jobs))
                     deadline = time.time() + 8

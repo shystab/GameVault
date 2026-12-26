@@ -205,7 +205,7 @@ def main_flow():
                                                "patch": {"desc": "虚构官方简介"}, "cover": cover})
                 if n == 5:
                     return tool("vault_missing", {})
-                return content("已导入、补封面并生成缺口报告。")
+                return {"choices": [{"message": {"role": "assistant", "content": "已导入、补封面并生成缺口报告。"}}]}
 
             mock.responder = respond
             job_id = assistant.run("导入指定目录，补一张封面，再报告缺口")
@@ -646,6 +646,12 @@ def sessions_and_scope():
             assert [job["id"] for job in restored_a["jobs"]] == [first_id, second_id]
             assert [job["id"] for job in restored_b["jobs"]] == [other_id]
             assert assistant.get_session("unknown")["jobs"] == []
+            with patch.object(assistant, "CONTEXT_TURNS", 2):
+                follow = wait_job(assistant.run("第二轮任务再说一次", session_id="session_a"))
+                assert follow.get("compacted") and follow["status"] == "completed", follow
+                text = request_text(mock.requests[-1])
+                assert "旧对话节选" in text and "第二轮回答" in text and escaped_library not in text
+                assert "其他会话回答" not in text
             for bad in ("bad session", "x" * 65, "../default"):
                 try:
                     assistant.get_session(bad)
@@ -727,6 +733,25 @@ def web_tools():
             '<body><script>bad()</script><p>欢迎来到新艾利都</p><img src="/logo.png"></body></html>')
     parser = assistant_web._PageParser(); parser.feed(page)
     assert parser.finish() == "欢迎来到新艾利都"
+    parser.feed('<a href="/work#info">作品介绍</a><a href="javascript:void(0)">忽略</a>')
+    extracted = assistant_web._extract("x" * 5000 + "Developer: Test", parser.links,
+                                       "https://example.org/", 500, "developer")
+    assert "Developer: Test" in extracted["text"]
+    assert extracted["links"] == [{"title": "作品介绍", "url": "https://example.org/work"}]
+    assert assistant_web._extract("", [], "https://example.org/", 500, "")["notice"]
+    validate = ai_capabilities.validate_arguments
+    assert validate("find_game", {"query": "test", "steam": None}) == {"query": "test"}
+    assert validate("vault_list", {"status": None}) == {}
+    assert validate("vault_card", {"action": "edit", "expected": None, "patch": {"rating": None}}) == {
+        "action": "edit", "patch": {"rating": None}}
+    for args in ({"query": None}, {"query": "x", "unknown": None}):
+        try:
+            validate("find_game", args)
+            raise AssertionError("invalid argument accepted")
+        except ValueError:
+            pass
+    fields = ai_capabilities.TOOLS["vault_card"]["inputSchema"]["properties"]["patch"]["properties"]
+    assert fields["sources"]["items"]["type"] == "string" and "exe" not in fields
     # Loopback is blocked unless explicitly enabled for tests.
     os.environ.pop("GAMEVAULT_WEB_ALLOW_LOCAL", None)
     try:

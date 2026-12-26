@@ -51,6 +51,7 @@ async function toggleTitle(){
 const compact=ref(localStorage.compactDisplay==='true')
 const config=ref(''),copyStatus=ref('')
 const aiProviders=[{id:'deepseek',label:'DeepSeek',base:'https://api.deepseek.com'},{id:'openai',label:'OpenAI',base:'https://api.openai.com/v1'},{id:'openrouter',label:'OpenRouter',base:'https://openrouter.ai/api/v1'},{id:'custom',label:'自定义（OpenAI 兼容）',base:''}] as const
+const extra=ref({mcp_url:'',mcp_tools:''})
 const aiConfigured=ref(false),aiHasKey=ref(false),aiBase=ref(''),aiModel=ref(''),aiProvider=ref('deepseek')
 const aiKey=ref(''),aiConfigStatus=ref(''),aiSaving=ref(false),aiTesting=ref(false),aiLoadingModels=ref(false)
 const aiModels=ref<{id:string,name:string}[]>([])
@@ -74,6 +75,7 @@ async function loadAI(){
     const r=await fetch('/api/assistant/status')
     if(!r.ok)throw Error()
     const state=await r.json()
+    extra.value={mcp_url:state.mcp_url||'',mcp_tools:state.mcp_tools||''}
     aiConfigured.value=!!state.configured;aiHasKey.value=!!state.has_key
     aiBase.value=state.base_url||'';aiModel.value=state.model||''
     if(!aiBase.value&&!aiModel.value&&!aiHasKey.value){aiProvider.value='deepseek';aiBase.value=providerBase('deepseek')}
@@ -105,9 +107,10 @@ async function testAI(){
 async function saveAI(){
   aiSaving.value=true;aiConfigStatus.value=''
   try{
-    const r=await fetch('/api/assistant/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_url:aiBase.value,model:aiModel.value,api_key:aiKey.value})})
+    const r=await fetch('/api/assistant/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...extra.value,base_url:aiBase.value,model:aiModel.value,api_key:aiKey.value})})
     const data=await r.json()
     if(!r.ok)throw Error(data.error||'保存失败')
+    await loadAI()
     aiKey.value='';aiConfigured.value=!!data.configured;aiHasKey.value=!!data.has_key
     aiConfigStatus.value=data.configured?'已保存，可以使用内置助手':'已保存；填写 API Key 后可启用'
   }catch(e){aiConfigStatus.value=(e as Error).message}
@@ -120,6 +123,7 @@ async function clearAI(){
     const r=await fetch('/api/assistant/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clear:true})})
     const data=await r.json()
     if(!r.ok)throw Error(data.error||'停用失败')
+    await loadAI()
     aiKey.value='';aiConfigured.value=false;aiHasKey.value=false;aiModels.value=[]
     aiProvider.value='deepseek';aiBase.value=providerBase('deepseek');aiModel.value=''
     aiConfigStatus.value='已停用并清除 Key'
@@ -298,6 +302,12 @@ onMounted(async()=>{
           </div>
         </label>
         <small v-if="aiModels.length">已读取 {{aiModels.length}} 个模型，可从列表选择；不需要手动加服务商前缀。</small>
+        <details class="optionalAI"><summary>外部 MCP 工具</summary>
+          <p>仅连接受信任的 Streamable HTTP 服务。助手可读取已选工具的说明，调用前会展示参数并请求确认。外部操作无法撤销。</p>
+          <label>服务地址<input type="url" v-model.trim="extra.mcp_url" placeholder="http://127.0.0.1:8000/mcp"></label>
+          <label>允许的工具<input v-model.trim="extra.mcp_tools" placeholder="以逗号分隔工具名"></label>
+          <small>地址和工具名都清空后保存即可停用。</small>
+        </details>
         <small>Key 只保存在本目录的 ai.private.json，不回显、不进入日志或发布包。</small>
         <div class="row">
           <button class="accent" type="submit" :disabled="aiSaving||aiTesting">保存配置</button>

@@ -832,12 +832,12 @@ label.impRow:hover{background:#ffffff08}
 .aiConfig .row{flex-wrap:wrap;gap:8px}
 .aiConfig .row button{width:auto;padding:8px 12px;background:#ffffff09;border:1px solid var(--line)}
 .aiConfig .row button.accent{background:var(--accent);color:var(--accent-ink)}
-dialog.assistant{inset:0 0 0 auto;width:min(540px,100vw);height:100dvh;max-width:100vw;max-height:100dvh;margin:0 0 0 auto;padding:0;display:none;flex-direction:column;overflow:hidden;background:#11110f;border:1px solid #ffffff14;border-right:0;border-radius:18px 0 0 18px;box-shadow:-30px 0 90px #0008}
+dialog.assistant{inset:0 0 0 auto;width:min(610px,100vw);height:100dvh;max-width:100vw;max-height:100dvh;margin:0 0 0 auto;padding:0;display:none;flex-direction:column;overflow:hidden;background:#11110f;border:1px solid #ffffff14;border-right:0;border-radius:18px 0 0 18px;box-shadow:-30px 0 90px #0008}
 dialog.assistant[open]{display:flex;animation:terminalIn .24s cubic-bezier(.2,.75,.2,1)}
 dialog.assistant.expanded{width:100vw;border-radius:0}
 dialog.assistant::backdrop{background:#08080788;backdrop-filter:blur(5px)}
 @keyframes terminalIn{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
-.termHead{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:18px 19px 15px;border-bottom:1px solid #ffffff12;background:#191815;flex:none}
+.termHead{margin:0;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:18px 19px 15px;border-bottom:1px solid #ffffff12;background:#191815;flex:none}
 .termHead h2{display:flex;align-items:center;gap:8px;font:650 13px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.09em}
 .termHead h2 svg{width:18px;color:var(--accent)}
 .termHead h2 span{color:var(--dim);font-weight:500}
@@ -926,6 +926,51 @@ dialog.assistant::backdrop{background:#08080788;backdrop-filter:blur(5px)}
 }
 @media(max-height:620px){.termBoot{margin-bottom:10px}.termComposer>small{display:none}.termHead{padding-block:12px}.termScope{padding-block:7px}}
 @media(prefers-reduced-motion:reduce){dialog.assistant[open]{animation:none}.termLog{scroll-behavior:auto}.termCursor,.termStep.running .termGlyph{animation:none}}
-.termQuick{display:flex;flex-wrap:wrap;gap:6px;padding:8px 15px;border-top:1px solid #ffffff0d;background:#171612;flex:none}
-.termQuick button{padding:5px 10px;font-size:11px;border-radius:8px;background:#ffffff07;border:1px solid var(--line);color:var(--dim);width:auto}
-.termQuick button:hover:enabled{color:var(--accent);border-color:oklch(0.82 0.085 82 / .35)}
+
+/* Terminal text is sized in whole CSS pixels so zoom keeps glyphs sharp. */
+.terminalPanel{--mono:Consolas,"Cascadia Mono","Microsoft YaHei UI","Microsoft YaHei",monospace;--sub:max(13px,calc(var(--term-size) - 2px));--hint:max(12px,calc(var(--term-size) - 4px))}
+.terminalPanel :is(.termLog,.termInput textarea,.termAnswer pre,.termUser pre){font:var(--term-size)/1.72 var(--mono);color:#f1eee6;letter-spacing:normal}
+.terminalPanel pre{margin:0}
+.terminalPanel :is(.termHead small,.termStatus,.termHints>span,.termComposer>small,.termDetail label,.termScope small,.termDone span){font:var(--hint)/1.5 var(--mono);color:#b7b4ac}
+.terminalPanel :is(.termBoot,.termHelp p,.termError,.termNotice,.termDetail pre,.termStep summary b,.termStep summary small,.termConfirm p,.termConfirm strong,.termSetup p,.termScope div span,.termProgress,.termTrace>summary,button){font:var(--sub)/1.55 var(--mono)}
+.terminalPanel :is(.termStep summary small,.termScope div span,.termDetail pre,.termBoot,.termSetup,.termScope button,.termHelp span){color:#c9c5bc}
+.terminalPanel .termHead h2{font-size:15px}
+.termWindowActions .termFont{width:auto;padding:0 7px;color:var(--accent);font-size:13px}
+.termRuntime{opacity:1}
+.termBoot{gap:5px;margin:14px 0}
+.termBoot span:first-child{font-size:var(--term-size);color:#faf6eb}
+.termUser{border-left:2px solid var(--accent);padding:8px 12px;background:#e5b96609}
+.termAnswer{border:0;padding:0}
+.termTrace>summary{cursor:pointer;color:#bcb8af;width:fit-content;padding:3px 2px}
+.termTrace>summary:hover,.termTrace[open]>summary{color:var(--accent)}
+.termProgress{display:flex;align-items:baseline;gap:9px;color:#e3d6b8;overflow-wrap:anywhere;margin:9px 2px}
+.termProgress:before{content:'';width:7px;height:7px;flex:none;background:var(--accent);border-radius:50%}
+@media(prefers-reduced-motion:no-preference){.termProgress:before{animation:termPulse 1.35s infinite}}
+.termComposer{position:relative}
+.termMenu{position:absolute;bottom:calc(100% - 5px);left:15px;right:15px;max-height:min(39dvh,340px);overflow:auto;padding:5px;border-radius:10px;border:1px solid #ffffff24;background:#1b1b18;box-shadow:0 12px 36px #0007;z-index:2}
+.termMenu button{display:grid;grid-template-columns:9ch 1fr auto;text-align:left;align-items:center;width:100%;border:0;background:none;color:#d4d1c9;gap:8px;padding:8px 10px;border-radius:6px}
+.termMenu button b{color:var(--accent);font-weight:500}
+.termMenu button:hover,.termMenu button.chosen{background:#d4af6521;color:white}
+.termMenu small{font-size:var(--hint)}
+.termInput textarea::placeholder{color:#aba89e}
+.termInput textarea{margin:0;field-sizing:content;min-height:calc(var(--term-size) * 1.8)}
+.termInput>span{font-size:var(--term-size)}
+.termLog{scroll-behavior:auto}
+@media(max-width:465px),(max-height:560px){.termHead small,.termComposer>small,.termScope small{display:none}.termHead{padding:9px}.termScope button{padding:5px}.termHead h2 span{display:none}.termComposer{padding:9px}.termMenu button{padding:6px}}
+.optionalAI{padding:8px 0;border-top:1px solid var(--line)}
+.optionalAI summary,.imageCandidates summary{cursor:pointer;color:var(--accent)}
+.optionalAI p,.optionalAI label{margin:10px 0}
+.terminalPanel .attachShot,.pictureTag button{width:30px;height:30px;display:grid;place-items:center;flex:none;padding:0;background:transparent;border:0;color:var(--accent)}
+.attachShot svg,.pictureTag svg{width:18px;height:18px}
+.pictureTag,.imageCandidates div{display:flex;align-items:center;gap:12px;justify-content:space-between;color:var(--accent);font:var(--sub)/1.6 var(--mono);padding:4px}
+.pictureTag span,.imageCandidates a:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imageCandidates a:last-child{flex:none}
+.imageCandidates{font-size:var(--sub);margin:10px 0}
+.terminalPanel .imageCandidates .candidateGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px;padding:8px 0 2px}
+.terminalPanel .imageCandidates .candidateCard{margin:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#11100e;display:flex;flex-direction:column;gap:0;justify-content:flex-start;padding:0;color:var(--dim)}
+.terminalPanel .imageCandidates .candidateCard>a{display:block;background:#0b0b0e}
+.terminalPanel .imageCandidates .candidateCard img{display:block;width:100%;height:96px;object-fit:contain;background:#0b0b0e}
+.terminalPanel .imageCandidates .candidateCard figcaption{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 7px;min-width:0}
+.terminalPanel .imageCandidates .candidateCard figcaption a{font:10px/1.4 var(--mono);color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.terminalPanel .imageCandidates .candidateCard figcaption a:last-child{flex:none;color:var(--dim)}
+.termConfirm pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;margin-bottom:12px}

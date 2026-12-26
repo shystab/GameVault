@@ -58,7 +58,7 @@ m.main()"""
             request('initialize')
             names=request('tools/list')['tools']
             tools={x['name'] for x in names}
-            assert len(tools)==21 and len(tools)==len(names),sorted(tools)
+            assert len(tools)==22 and len(tools)==len(names),sorted(tools)
             assert {'vault_card','vault_studio','vault_group','find_game','lookup_draft','lookup_contribute'}<tools
             assert not tools&{'vault_fill','lookup_find','group_create','group_list'}
             cid=seed['id']
@@ -69,6 +69,8 @@ m.main()"""
             assert any('rating' in x['gaps'] or 'links' in x['gaps'] for x in missing)
             for key in ['vault_identify','card_alias_resolve','vault_get']:
                 call(key,id=cid)
+            assert call('vault_query',limit=1)['total']>=1
+            assert call('find_game',query='Steam: 12345')[-1]['next_tool']=='steam_probe'
             call('vault_identify',True,id='../invalid')
             assert call('find_game',query='5149970',steam=False,dlsite=False)[0]['matched'][0]['field']=='note'
             assert call('find_game',query='Ｅlectronic　Store',steam=False,dlsite=False)[0]['id']=='3c-store'

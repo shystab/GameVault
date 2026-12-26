@@ -30,6 +30,7 @@ from pathlib import Path
 import uuid
 import versions
 import catalog
+import research
 # Tests and embedders may redirect the entire Vault before importing this module.
 # Normal desktop/CLI behaviour is unchanged when the variable is absent.
 BASE = (Path(os.environ['GAMEVAULT_VAULT_BASE']).resolve() if os.environ.get('GAMEVAULT_VAULT_BASE')
@@ -420,7 +421,7 @@ def probe_import_path(path):
     name = folder.name
     cn, jp = split_title(name)
     registered = registered_paths().get(folder)
-    return dict(path=path, folder=str(folder), name=name, title_cn=cn, title_jp=jp,
+    return dict(path=path, folder=str(folder), name=name, hints=research.hints(folder), title_cn=cn, title_jp=jp,
                 exe=str(Path(exe).relative_to(folder)) if exe else '',
                 exe_name=Path(exe).name if exe else '',
                 size_mb=round(folder_size(str(folder)) / 1048576, 1),
@@ -746,7 +747,7 @@ def cmd_identify(args):
     if not os.path.isdir(base):
         print('  (本地路径不存在)')
         return
-    hints = []
+    hints = list(research.hints(base).items())
     for root, dirs, files in os.walk(base):
         depth = root[len(base):].count(os.sep)
         if depth > 4:

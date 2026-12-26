@@ -8,6 +8,7 @@ import sys
 import json
 import subprocess, re, vault
 import assistant
+import assistant_web
 from pathlib import Path
 import uuid
 
@@ -44,6 +45,8 @@ class Handler(SimpleHTTPRequestHandler):
         if self.headers.get('Host')!='127.0.0.1:'+str(self.server.server_port):
             return self.send_error(403)
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path=='/api/assistant/image':
+            return self._assistant_image((urllib.parse.parse_qs(parsed.query).get('url') or [''])[0])
         if parsed.path=='/api/mcp-config':
             return self.reply(200,dict(mcpServers=dict(gamevault=dict(
                 command='python',args=[str(vault.BASE/'mcp_server.py')]))))
@@ -92,7 +95,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(403,dict(error='来源无效'))
         try:
             size = int(self.headers.get('Content-Length',0))
-            limit = 12000000 if self.path in ('/api/card','/api/studio') else (16384 if self.path.startswith('/api/assistant/') else 8192)
+            limit = 12000000 if self.path in ('/api/card','/api/studio','/api/assistant/run') else (16384 if self.path.startswith('/api/assistant/') else 8192)
             if self.headers.get_content_type()!='application/json' or not 0<size<=limit:
                 raise ValueError('请求格式错误')
             body = json.loads(self.rfile.read(size))
@@ -103,7 +106,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(403,dict(error='来源无效'))
                 action=self.path.removeprefix('/api/assistant/')
                 if action=='config':
-                    if set(body)-{'base_url','model','api_key','clear'}:
+                    if set(body)-{'base_url','model','api_key','clear','mcp_url','mcp_tools'}:
                         raise ValueError('配置参数无效')
                     result=assistant.configure(body)
                 elif action=='models':
@@ -115,10 +118,10 @@ class Handler(SimpleHTTPRequestHandler):
                         raise ValueError('测试参数无效')
                     result=assistant.test_connection(body.get('base_url'),body.get('model'),body.get('api_key'))
                 elif action=='run':
-                    if 'message' not in body or set(body)-{'message','session_id','scope'}:
+                    if 'message' not in body or set(body)-{'message','session_id','scope','image'}:
                         raise ValueError('对话参数无效')
                     result=assistant.run(body.get('message'),session_id=body.get('session_id','default'),
-                                         scope=body.get('scope'))
+                                         scope=body.get('scope'),image=body.get('image'))
                 elif action in ('stop','retry','undo'):
                     if set(body)!={'id'}:
                         raise ValueError('任务参数无效')
@@ -157,6 +160,33 @@ class Handler(SimpleHTTPRequestHandler):
         except (ValueError,TypeError,OSError,RuntimeError,KeyError) as e:
             return self.reply(400,dict(error=str(e)))
         self.reply(200,result)
+
+    def _assistant_image(self, url):
+        try:
+            url = assistant_web._check_public_url(url)
+        except ValueError:
+            return self.send_error(400)
+        try:
+            response, session = assistant_web._get(url, timeout=15, stream=True)
+            try:
+                ctype = (response.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+                if response.status_code != 200 or not ctype.startswith('image/'):
+                    return self.send_error(404)
+                data = bytearray()
+                for chunk in response.iter_content(65536):
+                    data.extend(chunk)
+                    if len(data) > 5 * 1024 * 1024:
+                        return self.send_error(413)
+            finally:
+                session.close()
+        except Exception:
+            return self.send_error(404)
+        self.send_response(200)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Cache-Control', 'max-age=3600')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(bytes(data))
 
     def _json_file(self, path):
         try:

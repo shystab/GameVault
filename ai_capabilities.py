@@ -38,7 +38,28 @@ def _schema(description, properties=None, required=None):
     }
 
 
-TOOL_DEFS = [
+def _card_patch(fields):
+    props = {}
+    for key in sorted(fields):
+        if key in catalog.LISTS or key in catalog.ROWS:
+            rule = {"type": "array", "items": {"type": "string" if key in catalog.LISTS else "object"}}
+        elif key == "links":
+            rule = {"type": "object", "additionalProperties": {"type": "string"},
+                    "description": "平台名到完整官网或商店 URL 的映射"}
+        elif key == "_assets":
+            rule = {"type": "object", "properties": {"cover": {"type": "string", "description": "官方封面图片 URL"}}}
+        elif key in ("rating", "sales"):
+            rule = {"type": "number", "minimum": 0}
+            if key == "rating":
+                rule["maximum"] = 5
+        else:
+            rule = {"type": "boolean" if key == "update_available" else "string"}
+        props[key] = rule
+    return {"type": "object", "properties": props, "additionalProperties": False,
+            "description": "仅提交已核实且需要改变的字段。title_cn 展示名，title_jp 原名，dev 开发商，desc 简介。未知字段省略。"}
+
+
+TOOL_DEFS = [vault.research.QUERY,
     _schema(("find_game", "查询公共线索及 DLsite/Steam 官方线索；只把结果当线索，不可编造或自动贡献。"), {
         "query": {"type": "string", "description": "游戏原名、中文名或平台 ID"},
         "dlsite": {"type": "boolean", "default": True},
@@ -59,10 +80,10 @@ TOOL_DEFS = [
     _schema(("vault_stats", "统计本地名片状态。")),
     _schema(("vault_doctor", "检查名片、图片及关联数据完整性。")),
     _schema(("vault_export", "通过现有导出逻辑刷新离线界面数据。")),
-    _schema(("vault_card", "创建、编辑或撤销一张名片。只允许单卡操作；禁止 archive/restore/delete，禁止批量覆盖。编辑使用准确 ID，普通字段可按用户要求覆盖；cover 为 base64 图片，_assets.cover 为官方图片 URL。"), {
+    _schema(("vault_card", "创建需 patch.title_cn；编辑需 id 和 expected，先 vault_get。可 dry_run 预览。只允许单卡操作；禁止 archive/restore/delete，禁止批量覆盖。编辑使用准确 ID，普通字段可按用户要求覆盖；cover 为 base64 图片，_assets.cover 为官方图片 URL。"), {
         "action": {"type": "string", "enum": ["create", "edit", "undo"]},
         "id": {"type": "string"},
-        "patch": {"type": "object"},
+        "patch": _card_patch(catalog.EDITABLE | {"_assets"}),
         "cover": {"type": "string", "description": "单张封面的 base64 数据，不是文件路径"},
         "expected": {"type": "string", "description": "读取到的 revision，用于避免过期覆盖"},
         "dry_run": {"type": "boolean"},
@@ -93,7 +114,7 @@ TOOL_DEFS = [
         "path": {"type": "string"},
         "paths": {"type": "array", "items": {"type": "string"}, "maxItems": 50},
         "root": {"type": "string"},
-        "patch": {"type": "object"},
+        "patch": _card_patch(vault.IMPORT_FIELDS),
         "cover": {"type": "string", "description": "仅单作品导入时使用的 base64 封面"},
     }),
 ]
@@ -146,6 +167,8 @@ def validate_arguments(name, arguments):
     props = schema["properties"]
     if set(args) - set(props):
         raise ValueError("包含未授权参数: " + ", ".join(sorted(set(args) - set(props))))
+    # Providers may emit null for omitted optional arguments. Preserve nested patch values.
+    args = {k: v for k, v in args.items() if v is not None or k in schema["required"]}
     missing = set(schema["required"]) - set(args)
     if missing:
         raise ValueError("缺少参数: " + ", ".join(sorted(missing)))
@@ -277,17 +300,7 @@ class CapabilityDispatcher:
     def _find_game(self, args):
         find = self._load("find", "find.py")
         lookup = self._load("lookup", "lookup.py")
-        result = [dict(entry, source="lookup", title=entry.get("title_cn"))
-                  for entry in lookup.search(args["query"])]
-        for enabled, source, fn in ((args.get("dlsite", True), "dlsite", find.dl_search),
-                                    (args.get("steam", True), "steam", find.steam_search)):
-            if not enabled:
-                continue
-            try:
-                result.extend(fn(args["query"]))
-            except Exception as exc:
-                result.append({"source": source, "error": str(exc)[:160]})
-        return result
+        return vault.research.find_game(find, lookup, **args)
 
     @staticmethod
     def _nonempty(value):
@@ -571,6 +584,8 @@ class CapabilityDispatcher:
                 if not re.fullmatch(r"\d+", args["appid"]):
                     raise ValueError("Steam appid 格式无效")
                 return self._load("steam", "steam_probe.py").probe(args["appid"])
+            if name == "vault_query":
+                return vault.research.query(self.vault.all_cards(), **args)
             if name == "vault_list":
                 cards = self.vault.all_cards()
                 if args.get("status"):

@@ -162,6 +162,7 @@ class _PageParser(HTMLParser):
         self.title = ""
         self.meta = {}
         self.links = []
+        self.anchor = None
         self.images = []
         self.text = []
         self._skip = 0
@@ -180,11 +181,13 @@ class _PageParser(HTMLParser):
             content = attrs.get("content", "").strip()
             if key and content:
                 self.meta.setdefault(key, content)
+        elif tag == "a" and not self._skip:
+            self.anchor = (attrs.get("href", "").strip(), [])
         elif tag == "link":
             rel = attrs.get("rel", "").lower()
             href = attrs.get("href", "").strip()
             if rel == "canonical" and href:
-                self.links.append(href)
+                self.links.append((href, "canonical"))
             if "image_src" in rel and href:
                 self.images.append(href)
         elif tag == "img":
@@ -196,6 +199,11 @@ class _PageParser(HTMLParser):
         tag = tag.lower()
         if tag in ("script", "style", "noscript", "svg", "template") and self._skip:
             self._skip -= 1
+        elif tag == "a" and self.anchor:
+            href, parts = self.anchor
+            if href and not href.startswith("#"):
+                self.links.append((href, _clean_text(" ".join(parts))[:90]))
+            self.anchor = None
         elif tag == "title":
             self._in_title = False
 
@@ -204,10 +212,12 @@ class _PageParser(HTMLParser):
             self._title_parts.append(data)
         elif not self._skip:
             self.text.append(data)
+            if self.anchor:
+                self.anchor[1].append(data)
 
     def finish(self):
         self.title = _clean_text("".join(self._title_parts))
-        text = "\n".join(line.strip() for line in "".join(self.text).splitlines() if line.strip())
+        text = "\n".join(line.strip() for line in " ".join(self.text).splitlines() if line.strip())
         return _clean_text(text)
 
 
@@ -235,16 +245,65 @@ def _check_public_url(url):
     return parsed.geturl()
 
 
-def fetch(url, max_chars=4000):
+def _extract(text, links, base, limit, keyword):
+    needle = keyword.casefold()
+    seen, rows = set(), []
+    for raw, label in links:
+        try:
+            url = urljoin(base, raw).split("#")[0]
+            target = urlsplit(url)
+            if target.scheme not in ("http", "https") or not target.hostname or target.username or target.password:
+                continue
+        except ValueError:
+            continue
+        if len(url) > 600 or url in seen or url == base:
+            continue
+        seen.add(url)
+        rows.append({"title": label, "url": url})
+    if needle:
+        rows.sort(key=lambda r: needle not in (r["title"] + r["url"]).casefold())
+    result = {"links": rows[:12], "text": text[:limit], "truncated": len(text) > limit}
+    if not text.strip():
+        result["notice"] = "没有静态正文。可核对元数据或搜索该站的新闻、商店页，不能据此认定游戏不存在。"
+    if needle:
+        matches = []
+        end = 0
+        for match in re.finditer(re.escape(keyword), text, re.I):
+            if match.start() < end:
+                continue
+            end = match.end() + 180
+            matches.append(text[max(0, match.start()-120):end])
+            if len(matches) == 8:
+                break
+        result["match_count_shown"] = len(matches)
+        if matches:
+            result["text"] = " … ".join(matches)[:limit]
+    return result
+
+
+def fetch(url, max_chars=4000, keyword=""):
+    if not isinstance(keyword, str) or len(keyword) > 100:
+        raise ValueError("页内关键词须为不超过100字的文本")
+    keyword = keyword.strip()
     url = _check_public_url(url)
     if type(max_chars) is not int:
         max_chars = 4000
     max_chars = max(500, min(8000, max_chars))
     try:
-        response, session = _get(url, timeout=20, stream=True, allow_redirects=True)
+        current = url
+        for _ in range(6):
+            response, session = _get(current, timeout=20, stream=True, allow_redirects=False)
+            if not response.is_redirect:
+                break
+            response.close()
+            session.close()
+            current = _check_public_url(urljoin(current, response.headers["Location"]))
+        else:
+            raise FetchError("网页重定向过多")
     except Exception as exc:
         raise FetchError("读取网页失败: " + str(exc)[:160]) from None
     try:
+        response.raise_for_status()
         ctype = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if ctype and not (ctype.startswith("text/") or ctype in ("application/xhtml+xml", "application/json", "application/xml")):
             raise FetchError("网页不是可读取的文本内容: " + ctype[:60])
@@ -258,7 +317,7 @@ def fetch(url, max_chars=4000):
             try:
                 text = data.decode("utf-8")
             except UnicodeDecodeError:
-                text = data.decode(response.apparent_encoding or "gb18030", "replace")
+                text = data.decode("gb18030", "replace")
         else:
             chunks = []
             size = 0
@@ -272,7 +331,7 @@ def fetch(url, max_chars=4000):
         session.close()
     if "html" not in ctype and "xml" not in ctype and ctype != "":
         return {"url": url, "final_url": final_url, "title": "", "description": "",
-                "site_name": "", "image": "", "images": [], "text": text[:max_chars]}
+                "site_name": "", "image": "", "images": [], **_extract(text, [], final_url, max_chars, keyword)}
     parser = _PageParser()
     try:
         parser.feed(text)
@@ -293,15 +352,9 @@ def fetch(url, max_chars=4000):
             images.append(absolute[:600])
         if len(images) >= 8:
             break
-    lines = []
-    for line in visible.split(" "):
-        if line.strip():
-            lines.append(line.strip())
-        if sum(len(x) for x in lines) >= max_chars:
-            break
     return {"url": url, "final_url": final_url, "title": _clean_text(title)[:200],
             "description": _clean_text(description)[:500], "site_name": meta.get("og:site_name", "")[:100],
-            "image": image[:600], "images": images, "text": " ".join(lines)[:max_chars]}
+            "image": image[:600], "images": images, **_extract(visible, parser.links, final_url, max_chars, keyword)}
 
 
 def format_results(rows):

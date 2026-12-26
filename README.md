@@ -16,8 +16,17 @@
 - **展柜**：封面墙、搜索（`/`）、筛选与排序、紧凑排列、作品详情、画廊查看器（缩放、拖动、胶片条）和全屏浏览（方向键、滚轮或拖曳切换；`H` 隐藏界面，`M` 静音，`Esc` 返回）。支持厂商、系列和自定义分组，以及遮住封面与标题的隐蔽模式。
 - **导入与编辑**：批量识别游戏库目录后逐个确认，可顺手补充标题、类型、简介和封面；也可以直接选择单个游戏文件夹或 exe 主程序。详情页能编辑标题、原名、封面、简介、开发商/发行商、链接、系列和分组，或添加未安装的作品、关联本地目录。
 - **可选 AI 助手**：左侧「终端」始终可见；在设置里选择服务商、填入自己的 API Key 并读取模型后，可用自然语言或 `/` 命令导入、查线索、补资料与封面、整理厂商/系列/分组、报告缺口。支持目录／EXE 作用域、多轮会话、工具参数与返回详情、停止、重试和任务撤销；未配置时只显示设置引导，不影响现有功能。运行时采用 Hugging Face **smolagents**（Apache-2.0）与 **LiteLLM**（MIT），不绑定固定模型或供应商；设置支持服务商预设、读取模型列表和测试连接。
-- **面向 Agent**：自带 21 个工具的 MCP 服务和 [AGENT.md](AGENT.md)。独立的 [GameVault-dsh](https://github.com/shystab/gamevault-dsh) 提供可安装的 DeepSeek Harness 插件，与内置助手共用同一套受限写入逻辑，DSH 自己管理模型和 Key。
+- **面向 Agent**：自带 22 个工具的 MCP 服务和 [AGENT.md](AGENT.md)。独立的 [GameVault-dsh](https://github.com/shystab/gamevault-dsh) 提供可安装的 DeepSeek Harness 插件，与内置助手共用同一套受限写入逻辑，DSH 自己管理模型和 Key。
 - **GameLookup**：可独立分发的找游戏线索库（别名、平台 ID、官方入口、找回方法），支持 PR 贡献，也可以作为 Skill 单独交给 Agent 使用。
+
+## 调查与可选扩展
+
+- 试试「把 2023 年起发行的 RPG 按开发商统计」。内外置助手均可调用 `vault_query`，按标题、别名、开发商、发行商、类型、状态和起始年份组合筛选。默认跳过 ignored，默认每页 20 条。
+- `find_game` 识别 RJ、VJ、Steam 商店链接和 `Steam: 编号`。编号候选还需商店核对。目录中的引擎标志和清洗后的标题仅作提示。
+- 在终端说「帮我找这部游戏的封面候选，先别保存」。`image_search` 会把公开关键词发给图片搜索服务，必要时尝试 Steam 和网页元数据。候选在终端里以缩略图网格展示，点击可看原图与出处；缩略图经本机代理读取。匹配标题不代表核实版权或版本。
+- 在「设置 → 内置 AI 助手 → 截图识别」填写支持图片的 OpenAI 兼容接口、模型名和独立密钥。支持本机 HTTP 或 HTTPS。选取、粘贴或拖入一张 PNG、JPEG、WebP，最多 6 MB 和 2400 万像素。发送后，应用将重新编码的图片交给视觉服务，识别文字进入主模型和本地会话。原图不写入对话缓存，重试需重新附图。服务商可能保留请求内容。
+- 「外部 MCP 工具」可连接一个无需认证的 Streamable HTTP 服务。仅支持本机 HTTP 或 HTTPS，明确填写允许的工具名，以逗号分隔。模型可列出这些工具，每次调用都需用户核对服务、工具和参数。只支持文本和结构化返回。外部服务独立运行，可能产生无法撤销的副作用，仅连接可信查询服务。清空两个输入框后保存即可断开。当前不支持 stdio、旧式 SSE 或 OAuth。
+- 上述服务均为可选功能。只使用本地收藏无需配置模型。请勿分享 `ai.private.json`、会话缓存或撤销日志。
 
 ## 让 Agent 帮你安装
 
@@ -31,7 +40,7 @@
 
 ## MCP 与 Skill
 
-- **MCP**：`python mcp_server.py`（stdio，21 个工具），包含找线索、DLsite / Steam 官方信息探测、名片与厂商读写、分组、内容缺口报告（`vault_missing`）和公共线索草稿（`lookup_contribute`）。字段规范与约定见 [AGENT.md](AGENT.md)；应用内「设置 → 使用帮助」可以直接复制当前目录的 MCP 配置。
+- **MCP**：`python mcp_server.py`（stdio，22 个工具），包含找线索、DLsite / Steam 官方信息探测、名片与厂商读写、分组、内容缺口报告（`vault_missing`）和公共线索草稿（`lookup_contribute`）。字段规范与约定见 [AGENT.md](AGENT.md)；应用内「设置 → 使用帮助」可以直接复制当前目录的 MCP 配置。
 - **DeepSeek Harness**：插件位于独立仓库 [shystab/gamevault-dsh](https://github.com/shystab/gamevault-dsh)，按其中说明用 DSH 安装；插件只调用固定 Python 能力桥，不开放 shell、任意文件操作或公共线索写入。
 - **只想找游戏**：使用 [SKILL.md](SKILL.md) 和 `GameLookup-skill.zip`（只用标准库，附带公共线索），不需要安装 GameVault。
 - **公共线索库**：格式与说明见 [lookup/README.md](lookup/README.md)，贡献规则见 [CONTRIBUTING.md](CONTRIBUTING.md)。

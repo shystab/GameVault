@@ -13,8 +13,8 @@ TAURI = '--legacy' not in sys.argv
 APP = WORK/('tauri' if TAURI else 'out')/'GameVault'
 FILES = [
     'SKILL.md','AGENT.md','LICENSE','README.md','CONTRIBUTING.md','docs/DEVELOPMENT.md','docs/screenshots/detail.jpg','docs/screenshots/immersive.jpg','requirements.txt','requirements-desktop.txt',
-    'vault.py','catalog.py','versions.py','server.py','mcp_server.py','desktop.py','tauri_desktop.py','tauri.conf.json','gamevault.ico',
-    'test_api.py','test_mcp.py','test_catalog.py','test_skill.py','test_ui.py','test_portable.py','release.py','GameVault.bat','打开卡片墙.bat',
+    'research.py','vault.py','catalog.py','versions.py','server.py','mcp_server.py','desktop.py','tauri_desktop.py','tauri.conf.json','gamevault.ico',
+    'test_research.py','test_api.py','test_mcp.py','test_catalog.py','test_skill.py','test_ui.py','test_portable.py','release.py','GameVault.bat','打开卡片墙.bat',
     'ui/NOTICES.txt','ui/index.html','ui/editor.js','ui/style.css','ui/app.js',
     'tools/net.py','tools/find.py','tools/lookup.py','tools/steam_probe.py','tools/dlsite_probe.py',
     'lookup/README.md','lookup/SCHEMA.md','lookup/.template.json','lookup/sources.json',
@@ -58,7 +58,7 @@ def package():
             z.writestr('GameVault/.gitignore',(ROOT/'.gitignore').read_text(encoding='utf8')+
                        '\ncards/\nstudios/\nseries/\ngroups.json\naliases.json\n.venv/\n')
             if kind=='source':
-                for name in ['package.json','package-lock.json','vite.config.js','frontend/App.vue','frontend/ImportFlow.vue','frontend/Room.vue','frontend/Viewer.vue','frontend/Studio.vue','frontend/Shelf.vue','frontend/motion.js','frontend/library.js','frontend/main.ts']:
+                for name in ['package.json','package-lock.json','vite.config.js','frontend/App.vue','frontend/AgentEntry.vue','frontend/chat.js','frontend/ImportFlow.vue','frontend/Room.vue','frontend/Viewer.vue','frontend/Studio.vue','frontend/Shelf.vue','frontend/motion.js','frontend/library.js','frontend/main.ts']:
                     z.write(ROOT/name,'GameVault/'+name)
             if kind=='windows-x64':
                 z.write(APP/'GameVault.exe','GameVault/GameVault.exe')
@@ -75,6 +75,11 @@ def package():
                 license_path=Path(sys.base_prefix)/'LICENSE.txt'
                 if license_path.exists():
                     z.write(license_path,'GameVault/notices/python/LICENSE.txt')
+        with ZipFile(target) as check:
+            for name in check.namelist():
+                rel=Path(name).parts[1:]
+                if not rel or rel[0] in {"cards","assets","studios","series",".history","config.local.json","aliases.json","groups.json"} or any(".private." in part for part in rel):
+                    raise ValueError("Private file in archive")
         print(target.name,target.stat().st_size,hashlib.sha256(target.read_bytes()).hexdigest())
 
 

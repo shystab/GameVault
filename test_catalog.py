@@ -60,6 +60,19 @@ def check():
         change('edit',cid,{},manual=True,binding=dict(path=str(root/'games'/'Demo'),exe='demo.exe',size_mb=2.5))
         bound=vault.load_card(cid)
         assert [x['exe'] for x in vault.copies(bound)]==['demo.exe'] and bound['local_path']==str(root/'games'/'Demo')
+        from catalog import change_gallery
+        photo=base64.b64encode(img.getvalue()).decode()
+        g=change_gallery(vault,cid,add=[photo,photo])
+        first,second=g["assets"]["shots"]
+        g=change_gallery(vault,cid,cover=first,order=[second,first],expected=g["revision"])
+        assert g["assets"]["shots"]==[second,first]
+        g=change_gallery(vault,cid,remove=[first],expected=g["revision"])
+        assert g["assets"]["cover"]==first and g["assets"]["shots"]==[second]
+        g=change_gallery(vault,cid,replace=second,add=[photo],expected=g["revision"])
+        assert second not in g["assets"]["shots"] and len(g["assets"]["shots"])==1
+        rejects(change,'edit',cid,{},cover=photo)
+        with patch.object(vault,'download_image',return_value=io.BytesIO(img.getvalue())):
+            rejects(change,'edit',cid,{'_assets':{'cover':'https://example.org/mini.png'}})
         print('Catalog OK')
 
 

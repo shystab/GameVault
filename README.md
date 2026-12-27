@@ -15,7 +15,7 @@
 
 - **展柜**：封面墙、搜索（`/`）、筛选与排序、紧凑排列、作品详情、画廊查看器（缩放、拖动、胶片条）和全屏浏览（方向键、滚轮或拖曳切换；`H` 隐藏界面，`M` 静音，`Esc` 返回）。支持厂商、系列和自定义分组，以及遮住封面与标题的隐蔽模式。
 - **导入与编辑**：批量识别游戏库目录后逐个确认，可顺手补充标题、类型、简介和封面；也可以直接选择单个游戏文件夹或 exe 主程序。详情页能编辑标题、原名、封面、简介、开发商/发行商、链接、系列和分组，或添加未安装的作品、关联本地目录。
-- **面向 Agent**：自带 21 个工具的 MCP 服务和 [AGENT.md](AGENT.md)。查线索、补资料、整理分组、起草公共线索都可以交给你自己的 Agent，界面里没有聊天框，也不内置模型。
+- **面向 Agent**：自带 22 个工具的 MCP 服务和 [AGENT.md](AGENT.md)。查线索、补资料、整理分组、起草公共线索都可以交给你自己的 Agent，界面里没有聊天框，也不内置模型。
 - **GameLookup**：可独立分发的找游戏线索库（别名、平台 ID、官方入口、找回方法），支持 PR 贡献，也可以作为 Skill 单独交给 Agent 使用。
 
 ## 让 Agent 帮你安装
@@ -30,7 +30,7 @@
 
 ## MCP 与 Skill
 
-- **MCP**：`python mcp_server.py`（stdio，21 个工具），包含找线索、DLsite / Steam 官方信息探测、名片与厂商读写、分组、内容缺口报告（`vault_missing`）和公共线索草稿（`lookup_contribute`）。字段规范与约定见 [AGENT.md](AGENT.md)；应用内「设置 → 使用帮助」可以直接复制当前目录的 MCP 配置。
+- **MCP**：`python mcp_server.py`（stdio，22 个工具），包含找线索、DLsite / Steam 官方信息探测、名片与厂商读写、分组、内容缺口报告（`vault_missing`）和公共线索草稿（`lookup_contribute`）。字段规范与约定见 [AGENT.md](AGENT.md)；应用内「设置 → 使用帮助」可以直接复制当前目录的 MCP 配置。
 - **只想找游戏**：使用 [SKILL.md](SKILL.md) 和 `GameLookup-skill.zip`（只用标准库，附带公共线索），不需要安装 GameVault。
 - **公共线索库**：格式与说明见 [lookup/README.md](lookup/README.md)，贡献规则见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
@@ -62,3 +62,7 @@
 ## 许可
 
 本项目采用社区发起的 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（源自 [the-shop/mitnc](https://github.com/the-shop/mitnc)）：对所有人授予 MIT 式权利，唯独把 Anthropic、其关联方以及 Claude / Claude Code 等产品与系统排除在授权之外，并保留对应的训练与数据挖掘权利。该许可属于源码可得（source-available），不是 OSI 认可的开源许可。第三方组件声明见 `ui/NOTICES.txt` 与打包产物中的 `notices/`。
+
+## v1.2.0 对话与发布
+
+轻量版只提供对话入口，可复制问题给外部助手。兼容的同源服务可通过 WebSocket 对接。此版不含内置助手、脚本执行环境或 AI 会话文件，需要内置功能请下载 [AI 预览版](https://github.com/shystab/GameVault/releases/tag/v1.2.0-ai)。

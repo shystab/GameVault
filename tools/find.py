@@ -27,6 +27,7 @@ def clean(s):
 def dl_search(q, limit=8):
     u = 'https://www.dlsite.com/maniax/fsr/=/keyword/' + requests.utils.quote(q) + '/'
     r = requests.get(u, headers=H, proxies=PROXY or net.proxies(), timeout=30)
+    r.raise_for_status()
     r.encoding = 'utf-8'
     blocks = r.text.split('data-component="search-result-item"')[1:]
     out = []
@@ -61,6 +62,7 @@ def dl_search(q, limit=8):
 def steam_search(q, limit=6):
     r = requests.get('https://store.steampowered.com/api/storesearch/',
                      params={'term': q, 'cc': 'us', 'l': 'schinese'}, headers=H, proxies=PROXY or net.proxies(), timeout=30)
+    r.raise_for_status()
     items = r.json().get('items', [])
     out = []
     for it in items[:limit]:

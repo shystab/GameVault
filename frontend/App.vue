@@ -2,6 +2,7 @@
 import {ref,shallowRef,computed,onMounted,nextTick} from 'vue'
 import {LibraryBig, Building2,Layers,Folder,Settings2,Search,Plus,SlidersHorizontal,
   ArrowDownWideNarrow, X, Minus, Square, RefreshCw,EyeOff,FolderOpen,Grid3x3,Languages,GalleryHorizontalEnd} from 'lucide-vue-next'
+import AgentEntry from './AgentEntry.vue'
 import Studio from './Studio.vue'
 import Shelf from './Shelf.vue'
 import Viewer from './Viewer.vue'
@@ -84,6 +85,7 @@ onMounted(async()=>{
       try{
         const state=await command('init')
         native.value=true
+        $('sort').selectedIndex=Number(state.sort)||0
         compact.value=!!state.compact
         original.value=!!state.original
         document.documentElement.classList.add('desktop')
@@ -111,7 +113,8 @@ onMounted(async()=>{
       if(action)command(action)
     })
     await nextTick()
-    await start({page,firm,items,collection,empty,filters,attachWindow,viewer:viewer.value})
+    await start({page,firm,items,collection,empty,filters,attachWindow,viewer:viewer.value,
+      shelf:()=>shelf.value,saveSort:native.value?(n:number)=>command('sort:'+n):null})
     ready.value=true
   }catch(e){error.value=String(e)}
 })
@@ -119,7 +122,7 @@ onMounted(async()=>{
 <template>
   <Viewer ref="viewer"/>
   <ImportFlow ref="importer" :desktop="desktop"/>
-  <Shelf v-if="!masked" ref="shelf" :items="items" :original="original"/>
+  <Shelf v-if="!masked" ref="shelf" :native="native" :command="command" :items="items" :original="original"/>
   <div id="frame" v-if="native" class="frame">
     <div class="drag"></div>
     <button data-win="minimize" aria-label="最小化"><Minus/></button>
@@ -132,6 +135,7 @@ onMounted(async()=>{
     <a v-for="[key,label,icon] in nav" :key="key" :href="'#/'+key" :class="{active:active===key}" :aria-label="label" :title="label">
       <component :is="icon"/><span>{{label}}</span>
     </a>
+    <AgentEntry/>
     <button id="settings" @click="preferences" aria-label="设置" title="设置"><Settings2/><span>设置</span></button>
   </nav>
   <main>

@@ -6,7 +6,7 @@ GameVault 本地服务：静态 UI + 图片接口（避开中文路径/编码问
 import os
 import sys
 import json
-import subprocess, re, vault
+import subprocess, re, vault, catalog
 from pathlib import Path
 import uuid
 
@@ -33,7 +33,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(405)
 
     def end_headers(self):
-        self.send_header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header('Content-Security-Policy', f"default-src 'self'; connect-src 'self' ws://127.0.0.1:{self.server.server_port}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
         self.send_header('Referrer-Policy','no-referrer')
         super().end_headers()
 
@@ -41,6 +41,11 @@ class Handler(SimpleHTTPRequestHandler):
         if self.headers.get('Host')!='127.0.0.1:'+str(self.server.server_port):
             return self.send_error(403)
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path=='/api/assistant/status':
+            return self.reply(200,dict(available=False))
+        if parsed.path=='/api/changes':
+            meta=Path(UI)/'meta.json'
+            return self.reply(200,{'stamp':str(meta.stat().st_mtime_ns) if meta.exists() else ''})
         if parsed.path=='/api/mcp-config':
             return self.reply(200,dict(mcpServers=dict(gamevault=dict(
                 command='python',args=[str(vault.BASE/'mcp_server.py')]))))
@@ -75,7 +80,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(403,dict(error='来源无效'))
         try:
             size = int(self.headers.get('Content-Length',0))
-            if self.headers.get_content_type()!='application/json' or not 0<size<=(12000000 if self.path in ("/api/card","/api/studio") else 8192):
+            if self.headers.get_content_type()!='application/json' or not 0<size<=(60000000 if self.path=="/api/gallery" else 12000000 if self.path in ("/api/card","/api/studio") else 8192):
                 raise ValueError('请求格式错误')
             body = json.loads(self.rfile.read(size))
             if not isinstance(body,dict):
@@ -93,6 +98,17 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError('无效的厂商请求')
                 with lock:
                     result=vault.studio_profile(**body)
+            elif self.path=='/api/refresh':
+                if self.headers.get('Origin')!='http://'+host:
+                    raise ValueError('来源无效')
+                with lock:
+                    vault.cmd_export(None)
+                result=dict(ok=True)
+            elif self.path=='/api/gallery':
+                if set(body)-{'id','expected','add','remove','cover','replace','order'} or self.headers.get('Origin')!='http://'+host:
+                    raise ValueError('无效的图片编辑请求')
+                with lock:
+                    result=catalog.change_gallery(vault,**body)
             elif self.path=='/api/card':
                 if set(body)-{'action','id','patch','expected','cover','dry_run'} or self.headers.get('Origin')!='http://'+host:
                     raise ValueError('无效的编辑请求')

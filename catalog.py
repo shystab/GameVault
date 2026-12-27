@@ -78,15 +78,16 @@ def validate(v,c,keys):
                 raise ValueError('厂商或角色无效')
 
 
-def images(v,c,remote,cover,append):
+def images(v,c,remote,cover,append,manual=False):
     """Use new filenames so failed downloads and undo never destroy old pictures."""
     from PIL import Image,ImageOps
+    warnings=[]
     dest=Path(v.ASSETS)/c['id']
     if dest.resolve()!=dest or (dest/'thumb').is_symlink():
         raise ValueError('图片目录无效')
     with tempfile.TemporaryDirectory(dir=v.BASE) as temp:
         staged=[]
-        def prepare(url=None):
+        def prepare(url=None, is_cover=False):
             key=uuid.uuid4().hex
             if url is not None:
                 if not valid_url(url):
@@ -98,6 +99,17 @@ def images(v,c,remote,cover,append):
             with Image.open(data) as im:
                 if im.width*im.height>36000000:
                     raise ValueError('图片过大')
+                if is_cover and not manual:
+                    if max(im.size)<=480 and min(im.size)<=300:
+                        raise ValueError("封面是缩略图，请使用原图或在编辑页手动上传")
+                    name=assets.get('cover')
+                    if name and Path(name).name==name and (dest/name).is_file():
+                        try:
+                            with Image.open(dest/name) as previous:
+                                if im.width*im.height < previous.width*previous.height*.85:
+                                    warnings.append(f"新图 {im.width}×{im.height} 小于原图 {previous.width}×{previous.height}，如效果不佳可撤销")
+                        except OSError:
+                            pass
                 image=ImageOps.exif_transpose(im).convert('RGB')
                 image.save(path,quality=94)
                 image.thumbnail((480,720))
@@ -107,12 +119,13 @@ def images(v,c,remote,cover,append):
             return path.name
         assets=c['assets']
         if cover or remote.get('cover'):
-            assets['cover']=prepare(None if cover else remote['cover'])
+            assets['cover']=prepare(None if cover else remote['cover'],True)
         if remote.get('shots'):
             assets['shots']=(assets.get('shots',[]) if append else [])+[prepare(u) for u in remote['shots']]
         for src,out in staged:
             out.parent.mkdir(parents=True,exist_ok=True)
             src.replace(out)
+    return warnings
 
 
 def change(v,action,id='',patch=None,*,expected=None,dry_run=False,manual=False,
@@ -160,7 +173,7 @@ def change(v,action,id='',patch=None,*,expected=None,dry_run=False,manual=False,
         if binding is not None and (not isinstance(binding,dict) or set(binding)-{'path','exe','size_mb'}):
             raise ValueError('本地副本参数无效')
         if not manual:
-            extra=({'assets'} if remote else set())|({'local','local_path','exe'} if binding else set())
+            extra=({'assets'} if remote or cover else set())|({'local','local_path','exe'} if binding else set())
             blocked=(set(patch)|extra) & set(old.get('locked_fields',[]))
             if blocked:
                 raise ValueError('用户已锁定 '+', '.join(sorted(blocked)))
@@ -199,11 +212,11 @@ def change(v,action,id='',patch=None,*,expected=None,dry_run=False,manual=False,
     if not manual and action=='undo' and any(old.get(k)!=c.get(k) for k in ['locked_fields','local','local_path','exe',*old.get('locked_fields',[])]):
         raise ValueError('撤销会改变已锁字段，请从桌面撤销')
     diff={k:{'old':old.get(k),'new':c.get(k)} for k in c.keys()|old.keys() if old.get(k)!=c.get(k)}
-    result=dict(id=id,diff=diff,dry_run=dry_run,images_pending=bool(remote or cover),revision=revision(old))
+    result=dict(id=id,changed=False,diff=diff,dry_run=dry_run,images_pending=bool(remote or cover),revision=revision(old))
     if dry_run or not (diff or remote or cover):
         return result
     if remote or cover:
-        images(v,c,remote,cover,append_shots)
+        result["warnings"]=images(v,c,remote,cover,append_shots,manual)
     v.ensure_dirs()
     if action!='create':
         if revision(v.load_card(id))!=revision(old):
@@ -215,9 +228,83 @@ def change(v,action,id='',patch=None,*,expected=None,dry_run=False,manual=False,
     c['updated']=v.now()
     v.write(Path(v.card_path(id)),c)
     v.cmd_export(None)
-    result.update(revision=revision(c),images_pending=False,status=c['status'],assets=c.get('assets'))
+    result.update(changed=True,revision=revision(c),images_pending=False,status=c['status'],assets=c.get('assets'))
     return result
 
+
+def change_gallery(v,id,add=None,remove=None,cover=None,expected=None,order=None,replace=None):
+    """Add/remove user screenshots or pick a screenshot as cover, with history and thumbnails."""
+    from PIL import Image, ImageOps
+    if id not in v.card_ids():
+        raise ValueError('请提供准确名片 ID')
+    old=v.load_card(id)
+    if expected and revision(old)!=expected:
+        raise ValueError('名片已被修改，请刷新后重试')
+    add=add or [];remove=remove or []
+    if not isinstance(add,list) or not isinstance(remove,list) or len(add)>16 or len(remove)>40:
+        raise ValueError('图片数量无效')
+    c=copy.deepcopy(old); assets=c.setdefault('assets',{'cover':'','shots':[]})
+    shots=list(assets.get('shots') or [])
+    if order is not None:
+        if not isinstance(order,list) or sorted(order)!=sorted(shots):
+            raise ValueError('截图顺序与现有画廊不符')
+        shots=order
+    if replace is not None and (replace not in shots or len(add)!=1 or remove):
+        raise ValueError('请选择要替换的一张截图')
+    if cover and cover!=assets.get('cover') and cover not in shots:
+        raise ValueError('封面来源无效')
+    for name in remove:
+        if not isinstance(name,str) or name not in shots:
+            raise ValueError('截图不存在')
+    dest=Path(v.ASSETS)/id
+    if dest.resolve()!=dest or (dest/'thumb').is_symlink():
+        raise ValueError('图片目录无效')
+    staged=[];new_names=[]
+    with tempfile.TemporaryDirectory(dir=v.BASE) as temp:
+        for value in add:
+            if not isinstance(value,str) or not 0<len(value)<=11000000:
+                raise ValueError('单张图片需小于 8 MB')
+            try:
+                data=io.BytesIO(base64.b64decode(value,validate=True))
+                key=uuid.uuid4().hex
+                path=Path(temp)/(key+'-image.webp')
+                with Image.open(data) as im:
+                    if im.width*im.height>36000000:
+                        raise ValueError('图片过大')
+                    image=ImageOps.exif_transpose(im).convert('RGB')
+                    image.save(path,quality=94)
+                    image.thumbnail((480,720))
+                    thumb=Path(temp)/(key+'-small.webp')
+                    image.save(thumb,quality=84)
+            except ValueError:
+                raise
+            except Exception:
+                raise ValueError('图片无效，请使用 PNG、JPEG 或 WebP') from None
+            staged.extend([(path,dest/path.name),(thumb,dest/'thumb'/path.name)])
+            new_names.append(path.name)
+        remaining=[s for s in shots if s not in remove]
+        if len(remaining)+len(new_names)-int(replace is not None)>40:
+            raise ValueError('截图最多保留 40 张')
+        if replace is not None:
+            remaining[remaining.index(replace)]=new_names.pop()
+        assets['shots']=remaining+new_names
+        # Gallery membership is independent of the selected cover file.
+        if revision(v.load_card(id))!=revision(old):
+            raise ValueError('名片已被修改，请刷新后重试')
+        if cover:
+            assets['cover']=cover
+        for src,out in staged:
+            out.parent.mkdir(parents=True,exist_ok=True)
+            src.replace(out)
+    log=history(v,id)
+    stack=v.read(log) if log.exists() else []
+    stack.append(old)
+    log.parent.mkdir(exist_ok=True)
+    v.write(log,stack[-20:])
+    c['updated']=v.now()
+    v.write(Path(v.card_path(id)),c)
+    v.cmd_export(None)
+    return dict(id=id,revision=revision(c),assets=c['assets'])
 
 def firms(cards,studios):
     """Use explicit names or unambiguous exact matches. Never split legacy strings."""

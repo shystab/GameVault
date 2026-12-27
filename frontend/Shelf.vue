@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import {ref,computed,watch,nextTick,onBeforeUnmount} from 'vue'
-import {ChevronLeft,ChevronRight,X,ArrowUpRight,Volume2,VolumeX} from 'lucide-vue-next'
+import {ChevronLeft,ChevronRight,ChevronUp,ChevronDown,X,ArrowUpRight,Volume2,VolumeX} from 'lucide-vue-next'
 
-type Item={title:string,url:string,cover?:string,art?:string,original?:string,dev?:string}
-const props=defineProps<{items:Item[],original:boolean}>()
+type Item={id:string,shots?:string[],title:string,url:string,cover?:string,art?:string,original?:string,dev?:string}
+const props=defineProps<{items:Item[],original:boolean,native:boolean,command:(action:string)=>Promise<unknown>}>()
 const dialog=ref<HTMLDialogElement>(),index=ref(0),direction=ref(1),loaded=ref(false),full=ref(false),failed=ref(false),containWidth=ref('1600px')
 const uiVisible=ref(true),manuallyHidden=ref(false),muted=ref(localStorage.getItem('gamevault-immersive-muted')==='true')
 const current=computed(()=>props.items[index.value])
@@ -13,7 +13,30 @@ const subtitle=computed(()=>{
   const original=current.value.original
   return original&&original!==label(current.value)?original:current.value.dev||''
 })
-const artwork=(item:Item)=>item.art||item.cover||''
+const slide=ref(0)
+const pictures=computed(()=>current.value?[...new Set([current.value.art||current.value.cover,...current.value.shots||[]].filter(Boolean))]:[])
+const artwork=()=>pictures.value[slide.value]||''
+function changeImage(n:number){
+  if(pictures.value.length<2)return
+  direction.value=n
+  slide.value=(slide.value+n+pictures.value.length)%pictures.value.length
+  wake()
+}
+let mode=Promise.resolve(),owned=false
+function fullscreen(on:boolean){
+  if(props.native){
+    mode=mode.then(()=>props.command(on?'fullscreen':'windowed')).then(()=>{}).catch(()=>{})
+  }else if(on&&!document.fullscreenElement){
+    owned=true
+    document.documentElement.requestFullscreen?.().catch(()=>{owned=false})
+  }else if(!on&&owned&&document.fullscreenElement){
+    owned=false;document.exitFullscreen().catch(()=>{})
+  }
+}
+function refit(){
+  const img=dialog.value?.querySelector<HTMLImageElement>('.immersiveArt.loaded')
+  if(img?.naturalWidth)chooseFit(img)
+}
 const number=(n:number)=>String(n).padStart(2,'0')
 const transition=computed(()=>direction.value>0?'immersive-next':'immersive-prev')
 let idleTimer:ReturnType<typeof setTimeout>|undefined
@@ -70,20 +93,20 @@ function toggleMute(){
   wake()
 }
 function chooseFit(img:HTMLImageElement){
-  if(!current.value||img.getAttribute('src')!==artwork(current.value))return
+  if(!current.value||img.getAttribute('src')!==artwork())return
   const ratio=img.naturalWidth/img.naturalHeight,viewport=innerWidth/innerHeight
   full.value=img.naturalWidth>=1280&&img.naturalHeight>=720&&ratio>1.35&&ratio<2.25&&Math.abs(ratio-viewport)<.55
   if(!full.value)containWidth.value=img.naturalWidth<1100?Math.round(Math.min(1080,Math.max(700,img.naturalWidth*1.85)))+'px':'1600px'
   failed.value=false;loaded.value=true
 }
 function imageError(img:HTMLImageElement){
-  if(!current.value||img.getAttribute('src')!==artwork(current.value))return
+  if(!current.value||img.getAttribute('src')!==artwork())return
   failed.value=true;full.value=false;loaded.value=true
 }
 function move(n:number){
   const next=Math.min(props.items.length-1,Math.max(0,index.value+n))
   if(next===index.value)return
-  direction.value=n>0?1:-1;loaded.value=false;failed.value=false;index.value=next;sweep();wake()
+  direction.value=n>0?1:-1;loaded.value=false;failed.value=false;slide.value=0;index.value=next;sweep();wake()
 }
 function down(e:PointerEvent){
   if(e.button===0)gesture={x:e.clientX,y:e.clientY}
@@ -94,6 +117,7 @@ function up(e:PointerEvent){
   const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y
   swiped=Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)
   if(swiped)move(dx<0?1:-1)
+  else if(Math.abs(dy)>55&&pictures.value.length>1){swiped=true;changeImage(dy<0?1:-1)}
   gesture=null
 }
 function stageClick(){
@@ -105,7 +129,13 @@ function wheel(e:WheelEvent){
   if(Math.abs(delta)<3||performance.now()-lastWheel<380)return
   lastWheel=performance.now();move(delta>0?1:-1);wake()
 }
-function visit(){if(current.value)location.hash=current.value.url}
+function visit(){
+  const url=current.value?.url
+  if(!url)return
+  dialog.value?.close()
+  if(location.hash===url)window.dispatchEvent(new Event('hashchange'))
+  else location.hash=url
+}
 function keys(e:KeyboardEvent){
   const key=e.key.toLowerCase()
   if(key==='h'){e.preventDefault();toggleInterface();return}
@@ -113,8 +143,13 @@ function keys(e:KeyboardEvent){
   if(e.key==='Enter'&&!(e.target as HTMLElement).closest('button')){e.preventDefault();visit();return}
   wake()
 }
-async function open(){
-  index.value=0;direction.value=1;loaded.value=false;failed.value=false;manuallyHidden.value=false;uiVisible.value=true
+async function open(startId?:string){
+  if(!props.items.length||dialog.value?.open)return
+  slide.value=0
+  fullscreen(true)
+  window.addEventListener('resize',refit)
+  const at=startId?props.items.findIndex(x=>x.id===startId):-1
+  index.value=at>=0?at:0;direction.value=1;loaded.value=false;failed.value=false;manuallyHidden.value=false;uiVisible.value=true
   dialog.value?.showModal();dialog.value?.focus({preventScroll:true})
   await nextTick()
   const img=dialog.value?.querySelector<HTMLImageElement>('.immersiveArt')
@@ -122,28 +157,31 @@ async function open(){
   wake();tone(220,.24,.012);tone(330,.28,.009,.055)
 }
 function close(){
+  fullscreen(false)
+  window.removeEventListener('resize',refit)
   clearTimeout(idleTimer);manuallyHidden.value=false;uiVisible.value=true
   const ctx=audioStore.__gvAudio
   if(ctx?.state==='running')void ctx.suspend()
 }
-watch(()=>props.items,()=>{index.value=0;dialog.value?.close()})
-watch(index,async()=>{await nextTick();requestAnimationFrame(()=>{if(!current.value||!artwork(current.value))loaded.value=true})})
-onBeforeUnmount(()=>{clearTimeout(idleTimer);const ctx=audioStore.__gvAudio;if(ctx?.state==='running')void ctx.suspend()})
+watch(()=>props.items,()=>{index.value=0;slide.value=0;dialog.value?.close()})
+watch(artwork,()=>{failed.value=false;loaded.value=false},{flush:'sync'})
+watch(index,async()=>{await nextTick();requestAnimationFrame(()=>{if(!current.value||!artwork())loaded.value=true})})
+onBeforeUnmount(()=>{if(dialog.value?.open)close();clearTimeout(idleTimer);const ctx=audioStore.__gvAudio;if(ctx?.state==='running')void ctx.suspend()})
 defineExpose({open})
 </script>
 
 <template>
   <dialog class="shelf immersive" ref="dialog" tabindex="-1" :class="{interfaceHidden:!uiVisible,full,contain:!full}" :style="{'--contain-width':containWidth}" aria-label="全屏浏览"
-    @wheel.prevent="wheel" @keydown.left.prevent="move(-1)" @keydown.right.prevent="move(1)"
+    @wheel.prevent="wheel" @keydown.up.prevent="changeImage(-1)" @keydown.down.prevent="changeImage(1)" @keydown.left.prevent="move(-1)" @keydown.right.prevent="move(1)"
     @keydown.home.prevent="move(-items.length)" @keydown.end.prevent="move(items.length)"
     @keydown="keys" @pointermove="wake" @pointerdown="down" @pointerup="up"
     @pointercancel="gesture=null" @close="close">
     <template v-if="current">
       <div class="immersiveWorld" @click="stageClick">
         <Transition :name="transition">
-          <div class="immersiveScene" :key="current.url">
-            <img class="immersiveHaze" v-if="artwork(current)&&!failed" :src="artwork(current)" alt="" aria-hidden="true">
-            <img class="immersiveArt" v-if="artwork(current)&&!failed" :src="artwork(current)" :alt="label(current)"
+          <div class="immersiveScene" :key="current.url+artwork()">
+            <img class="immersiveHaze" v-if="artwork()&&!failed" :src="artwork()" alt="" aria-hidden="true">
+            <img class="immersiveArt" v-if="artwork()&&!failed" :src="artwork()" :alt="label(current)"
               :class="{loaded}" draggable="false" @load="chooseFit($event.target as HTMLImageElement)" @error="imageError($event.target as HTMLImageElement)">
             <div v-else class="immersivePlaceholder">{{label(current)}}</div>
           </div>
@@ -153,6 +191,11 @@ defineExpose({open})
 
       <header class="immersiveTop chrome" :inert="!uiVisible">
         <div class="immersiveActions">
+          <div v-if="pictures.length>1" class="shotSwitch">
+            <button title="上一张 · ↑" aria-label="上一张作品图片" @click.stop="changeImage(-1)"><ChevronUp/></button>
+            <span>{{slide===0 && current.art?'封面':'截图'}} {{slide+1}} / {{pictures.length}}</span>
+            <button title="下一张 · ↓" aria-label="下一张作品图片" @click.stop="changeImage(1)"><ChevronDown/></button>
+          </div>
           <button class="soundButton" :aria-label="muted?'开启音效':'静音'" :title="muted?'开启音效 · M':'静音 · M'" :aria-pressed="muted" @click.stop="toggleMute">
             <VolumeX v-if="muted"/><Volume2 v-else/>
           </button>
@@ -177,7 +220,7 @@ defineExpose({open})
       </aside>
 
       <footer class="immersiveFooter chrome" :inert="!uiVisible">
-        <span class="gestureHint">拖曳或方向键切换</span>
+        <span class="gestureHint">← → 作品　{{pictures.length>1?"↑ ↓ 图片":""}}</span>
         <div class="immersiveProgress" aria-hidden="true"><i :style="{width:((index+1)/items.length*100)+'%'}"></i></div>
         <div class="immersiveHints"><span><kbd>H</kbd>隐藏界面</span><span><kbd>M</kbd>静音</span><span><kbd>Esc</kbd>返回</span></div>
       </footer>

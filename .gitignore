@@ -6,6 +6,7 @@ __pycache__/
 ui/*.json
 .browser/
 .browser-*/
+assistant-sessions.private.json*
 notes.private.json
 .pack/
 dist/
@@ -28,6 +29,8 @@ node_modules/
 design-lab/
 review-*.png
 review-*.jpg
+.wall-sort
+
 cards/
 studios/
 series/

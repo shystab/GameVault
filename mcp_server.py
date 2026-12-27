@@ -6,6 +6,7 @@ GameVault MCP Server（stdio, JSON-RPC 2.0, 每行一条消息）
 用法:  python mcp_server.py
 """
 import os
+import re
 import sys
 import json
 import importlib.util
@@ -33,7 +34,7 @@ sys.modules[spec.name]=vault
 spec.loader.exec_module(vault)
 
 lookup = _load('lookup','lookup.py')
-TOOL_DEFS = [
+TOOL_DEFS = [vault.research.QUERY,
     {
         'name': 'find_game',
         'description': '查游戏线索：先返回 GameLookup 命中依据（matched 含字段、值与证据极性），默认再搜 DLsite 和 Steam。两个开关设 false 可离线仅查线索库。note 可能记录同名误认，不可直接认定作品。',
@@ -112,10 +113,12 @@ TOOL_DEFS.append(dict(name='lookup_record',description='本机调查记录，默
         polarity=dict(type='string',enum=['supports','excludes','unverified'])))))
 
 
-TOOL_DEFS.append(dict(name='vault_card',description='创建、编辑、归档、恢复或撤销一张名片。创建只需 patch.title_cn。编辑用准确 ID。列表传数组整体替换，或传 {add:[],remove:[]} 局部更新。锁定字段不可修改。可用 lookup_id 关联已确认线索。',
+TOOL_DEFS.append(dict(name='vault_card',description='创建、编辑、归档、恢复或撤销一张名片。创建只需 patch.title_cn。编辑用准确 ID。列表传数组整体替换，或传 {add:[],remove:[]} 局部更新。锁定字段不可修改。可用 lookup_id 关联已确认线索。封面可用 patch._assets.cover 传公开图片 URL，或顶层 cover 传本地图片 base64（PNG/JPEG/WebP）。',
     inputSchema=dict(type='object',required=['action'],additionalProperties=False,properties=dict(
         action=dict(type='string',enum=vault.catalog.ACTIONS),id=dict(type='string'),
-        patch=dict(type='object'),dry_run=dict(type='boolean',description='预览差异，不写入'),
+        patch=dict(type='object',description='只填要改的字段；远程封面/截图可放 _assets.cover / _assets.shots'),
+        cover=dict(type='string',description='本地封面图片 base64（PNG/JPEG/WebP，≤8MB）；也可用 patch._assets.cover 传 URL'),
+        dry_run=dict(type='boolean',description='预览差异，不写入'),
         expected=dict(type='string',description='上次读取或预览的 revision')))))
 
 
@@ -201,23 +204,20 @@ def call_tool(name, args):
     if name == 'find_game':
         if not isinstance(args.get('query'),str) or set(args)-{'query','dlsite','steam'} or any(not isinstance(v,bool) for k,v in args.items() if k!='query'):
             raise ValueError('工具参数错误')
-        res = [dict(entry,source='lookup',title=entry.get('title_cn')) for entry in lookup.search(args['query'])]
-        if args.get('dlsite', True):
-            try:
-                res += find.dl_search(args['query'])
-            except Exception as e:
-                res.append({'source': 'dlsite', 'error': str(e)[:100]})
-        if args.get('steam', True):
-            try:
-                res += find.steam_search(args['query'])
-            except Exception as e:
-                res.append({'source': 'steam', 'error': str(e)[:100]})
-        return res
+        return vault.research.find_game(find, lookup, **args)
+    if name == 'vault_query':
+        return vault.research.query(vault.all_cards(), **args)
     if name == 'dlsite_probe':
-        return dls.probe(args['rj'])
+        if set(args)-{'rj'} or not isinstance(args.get('rj'),str) or not re.fullmatch(r'(?i)(RJ|VJ)\d+',args['rj'].strip()):
+            raise ValueError('需要有效的 DLsite RJ/VJ 编号，例如 RJ386773')
+        return dls.probe(args['rj'].strip())
     if name == 'steam_probe':
+        if set(args)-{'appid'} or not isinstance(args.get('appid'),(str,int)) or isinstance(args.get('appid'),bool) or not re.fullmatch(r'\d+',str(args['appid'])):
+            raise ValueError('需要有效的 Steam AppID（纯数字）')
         return stm.probe(str(args['appid']))
     if name == 'vault_list':
+        if set(args)-{'status'} or ('status' in args and args['status'] not in ('pending','draft','verified','needs-review','ignored')):
+            raise ValueError('status 仅支持 pending / draft / verified / needs-review / ignored')
         cards = vault.all_cards()
         st = args.get('status')
         if st:
@@ -228,10 +228,12 @@ def call_tool(name, args):
         c = vault.load_card(cid)
         if not c:
             raise RuntimeError('找不到名片: ' + args['id'])
-        return c
+        return dict(c, revision=vault.catalog.revision(c))
     if name == 'vault_card':
-        if set(args)-{'action','id','patch','dry_run','expected'}:
+        if set(args)-{'action','id','patch','dry_run','expected','cover'}:
             raise ValueError('不支持此参数')
+        if 'cover' in args and not isinstance(args['cover'],str):
+            raise ValueError('cover 需为 base64 字符串')
         return vault.edit_card(**args)
     if name == 'vault_missing':
         return vault.missing_report()

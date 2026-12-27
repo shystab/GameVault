@@ -14,28 +14,72 @@ async function api(key,body){
 window.onunhandledrejection=e=>alert(e.reason.message)
 
 export async function start(view){
-let [cards,studios,series,groups,meta]=await Promise.all('cards studios series groups meta'.split(' ').map(k=>api(k)))
-const byId=a=>new Map(a.map(c=>[c.id,c])), games=byId(cards), makers=byId(studios)
+const readAll=()=>Promise.all('cards studios series groups meta'.split(' ').map(k=>api(k)))
+let stamp=(await api('changes').catch(()=>null))?.stamp
+let [cards,studios,series,groups,meta]=await readAll()
+let byId=a=>new Map(a.map(c=>[c.id,c])), games=byId(cards), makers=byId(studios)
 const name=c=>c.name_cn||c.name||c.name_jp||c.title_cn||c.id
 const studio=c=>makers.get(c.studio_id), dev=c=>studio(c)?name(studio(c)):c.dev
 const href=(k,i)=>'#/'+k+'/'+enc(i)
-const openEditor=setupEditor({api,esc,series,meta,studios,href})
-const src=(c,f,small)=>'/'+(small?'thumb':'img')+'?id='+enc(c.id)+'&f='+enc(f)
+const openEditor=setupEditor({api,esc,series,meta,studios,href,refresh})
+const src=(c,f,small)=>'/'+(small?'thumb':'img')+'?id='+enc(c.id)+'&f='+enc(f)+'&v='+enc(c.revision||stamp)
 const pic=(c,small=true)=>c?.assets?.cover?`<img loading="lazy" decoding="async" alt="${esc(name(c))}" src="${src(c,small?c.thumbs.cover:c.assets.cover,small)}">`:''
 const search=$('search'), grid=$('grid'), detail=$('detail'), options=$('options')
 let route='',id='',last='#/',visible=[],slide=0,current
 lightWall(grid)
+let inputs=[],initial,firms
+function facetsUI(){
+const prior=new Set(inputs.filter(i=>i.checked).map(i=>JSON.stringify([i.name,i.value])))
 const facets=meta.facets
-const firms=studios.filter(s=>!s.id.startsWith('name-'))
+firms=studios.filter(s=>!s.id.startsWith('name-'))
 const fields={状态:['收藏中','全部','待确认'],语言:facets.langs,平台:facets.platforms,评分:['≥4','≥3'],其他:['显示重复副本','有 DLC','有本地副本','可更新','已分组'],类型:facets.genres,厂商:firms.map(s=>s.id)}
 options.innerHTML=join(Object.entries(fields),([k,values])=>`<h3>${k}</h3>`+join(values,(v,i)=>`<label><input type="${['状态','评分'].includes(k)?'radio':'checkbox'}" name="${k}" value="${esc(v)}" ${k==='状态'&&!i?'checked':''}>${esc(k==='厂商'?name(makers.get(v))+' · '+makers.get(v).card_count:v)}</label>`))
-const inputs=[...options.querySelectorAll('input')]
+inputs=[...options.querySelectorAll('input')]
+initial=inputs[0]
+for(const field of inputs)if(prior.has(JSON.stringify([field.name,field.value])))field.checked=true
+}
+facetsUI()
 const normalize=v=>v.normalize('NFKC').toLowerCase().replace(/\s+/g,'')
 const match=v=>normalize(JSON.stringify(v)).includes(normalize(search.value))
 
-const initial=inputs[0]
-
-$('refresh').onclick=()=>location.reload()
+if(!view.saveSort)$('sort').selectedIndex=Number(localStorage.wallSort)||0
+let refreshing=Promise.resolve()
+const deferRefresh=()=>document.querySelector('#editor[open],#zoom[open],.firmEditor[open],.shelf[open],.importer[open]')
+function refresh(force=false){
+  const task=refreshing.then(async()=>{
+    if(!force&&deferRefresh())return
+    const next=(await api('changes').catch(()=>null))?.stamp
+    if(!force&&(!next||next===stamp))return
+    const [a,b,c,d,e]=await readAll()
+    if(!force&&deferRefresh())return
+    cards=a;studios.splice(0,studios.length,...b);series.splice(0,series.length,...c)
+    groups=d;Object.assign(meta,e);games=byId(cards);makers=byId(studios);stamp=next
+    const y=window.scrollY
+    facetsUI();render()
+    window.scrollTo(0,y)
+    if(detail.open&&current){
+      const offset=detail.scrollTop,frame=slide
+      const updated=games.get(current.id)
+      if(updated){show(updated);gallery(frame);detail.scrollTop=offset}
+      else detail.close()
+    }
+  })
+  refreshing=task.catch(()=>{})
+  return task
+}
+const checkUpdates=()=>{if(!document.hidden)refresh().catch(()=>{})}
+if(stamp!==undefined){
+  setInterval(checkUpdates,4000)
+  window.addEventListener('focus',checkUpdates)
+  document.addEventListener('visibilitychange',checkUpdates)
+  window.addEventListener('vault-changed',checkUpdates)
+  document.addEventListener('close',checkUpdates,true)
+  window.addEventListener('vault-imported',async e=>{
+    await refresh(true)
+    if(e.detail)location.hash=href('game',e.detail)
+  })
+}
+$('refresh').onclick=async()=>{if(stamp!==undefined)await api('refresh',{});await refresh(true)}
 
 function reset(){
   inputs.forEach(x=>x.checked=x===initial)
@@ -73,7 +117,7 @@ function render(){
   if(compare)visible.sort(compare)
 
   const entry=(c,developer=dev(c))=>({id:c.id,url:href('game',c.id),title:name(c),original:c.title_jp,dev:developer,
-    cover:c.assets?.cover?src(c,c.thumbs.cover,true):null,art:c.assets?.cover?src(c,c.assets.cover,false):null})
+    shots:(c.assets?.shots||[]).map(f=>src(c,f,false)),cover:c.assets?.cover?src(c,c.thumbs.cover,true):null,art:c.assets?.cover?src(c,c.assets.cover,false):null})
   view.collection.value=cards.filter(c=>!c.archived&&!c.duplicate_of&&c.status!=='ignored').map(c=>entry(c))
   view.empty.value=!cards.length
   view.items.value=visible.map(c=>entry(c,route==='studio'
@@ -133,7 +177,7 @@ function show(c){
   const siblings=c.series_id?cards.filter(x=>x.id!==c.id&&x.series_id===c.series_id&&!x.archived&&!x.duplicate_of&&x.status!=='ignored'):[]
   const large=pic(c,false)
   detail.innerHTML=`<div class="detailNav"><button data-close>←　返回</button>
-    <span>${pos>=0&&visible.length>1?(pos+1)+' / '+visible.length:''}</span><button id="editCard">编辑资料</button>
+    <span>${pos>=0&&visible.length>1?(pos+1)+' / '+visible.length:''}</span><button id="editCard">编辑资料</button>${view.shelf()&&pos>=0?'<button id="shelfFromDetail">全屏浏览</button>':''}
     ${desktop||c.can_undo?`<details class="more"><summary aria-label="更多操作">•••</summary><div>
     ${desktop&&!c.archived?'<button id="bind">关联目录</button>':''}
     ${c.can_undo?'<button data-card="undo">撤销上次修改</button>':''}
@@ -151,7 +195,8 @@ function show(c){
     </div></div>
   <div class="body"><div>
   ${c.desc?'<h3>作品简介</h3><p>'+esc(c.desc)+'</p>':''}
-  ${c.thumbs.shots.length?`<div class="row shotHeading"><h3>游戏画廊</h3><small id="shotPosition"></small></div><button id="shot" aria-label="放大截图"></button><div class="strip" id="film">${join(c.thumbs.shots,(f,i)=>`<button data-slide="${i}"><img loading="lazy" alt="第 ${i+1} 张" src="${src(c,f,true)}"></button>`)}</div>`:''}
+  <div class="row shotHeading"><h3>游戏画廊</h3><small id="shotPosition"></small><button id="manageShots">管理图片</button></div>
+  ${c.thumbs.shots.length?`<button id="shot" aria-label="放大截图"></button><div class="strip" id="film">${join(c.thumbs.shots,(f,i)=>`<button data-slide="${i}"><img loading="lazy" alt="第 ${i+1} 张" src="${src(c,f,true)}"></button>`)}</div>`:''}
   <p>${esc(c.notes)}</p>
   ${c.dlcs?.length?'<h3>DLC · '+c.dlcs.length+'</h3>':''}
   ${join(c.dlcs,d=>`<p>${d.local?'本地已有':d.local===false?'本地未收录':'未知'} · ${link(d.link,d.title)||esc(d.title)}</p>`)}</div>
@@ -201,7 +246,13 @@ detail.addEventListener('cancel',e=>{e.preventDefault();leaveDetail()})
 document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d)d===detail?leaveDetail():d.close()}))
 window.onhashchange=navigate
 search.oninput=render
-$('sort').onchange=options.onchange=render
+options.onchange=render
+$('sort').onchange=()=>{
+  const n=$('sort').selectedIndex
+  if(view.saveSort)view.saveSort(n)
+  else localStorage.wallSort=String(n)
+  render()
+}
 $('filter').onclick=()=>$('sheet').showModal()
 async function change(body){
   groups=await api('groups',body)
@@ -221,15 +272,16 @@ document.onclick=async e=>{
   if('reset'in d)reset()
   if('index'in d){inputs[d.index].checked=false;if(!inputs.some(x=>x.name==='状态'&&x.checked))inputs[0].checked=true;render()}
   if(d.next)location.replace(href('game',visible[(visible.indexOf(current)+Number(d.next)+visible.length)%visible.length].id))
-  if(b.id==='editCard')openEditor(current)
+  if(b.id==='editCard'||b.id==='manageShots')openEditor(current,b.id==='manageShots')
+  if(b.id==='shelfFromDetail'){detail.close();view.shelf()?.open(current.id)}
   if(b.id==='bind'){
     const r=await api('bind',{id:current.id})
-    if(r.changed)location.reload()
+    if(r.changed)await refresh(true)
   }
   if(d.card==='undo'){
 
     await api('card',{action:d.card,id:current.id,expected:current.revision})
-    location.reload()
+    await refresh(true)
   }
   if(b.id==='shot'||b.classList.contains('art'))inspect(b.id!=='shot')
   if(d.slide)gallery(+d.slide)

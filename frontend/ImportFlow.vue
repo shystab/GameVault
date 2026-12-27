@@ -222,13 +222,12 @@ function backToChoose(){
   changed.value=keepChanged
 }
 function finish(){
-  if(changed.value){
-    if(imported.value===1&&lastId.value)location.hash='#/game/'+encodeURIComponent(lastId.value)
-    location.reload()
-  }else dialog.value?.close()
+  dialog.value?.close()
 }
 function onClose(){
-  if(changed.value)location.reload()
+  if(!changed.value)return
+  changed.value=false
+  window.dispatchEvent(new CustomEvent('vault-imported',{detail:imported.value===1?lastId.value:null}))
 }
 function backdrop(e:MouseEvent){
   if(e.target!==dialog.value||busy.value)return

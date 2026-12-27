@@ -2,6 +2,25 @@
 import json, subprocess, tempfile, threading, time
 from pathlib import Path
 import requests, websocket
+import os, shutil, base64, io
+from PIL import Image
+
+source=Path(__file__).resolve().parent
+if not (source/'.test-fixture').is_file():
+    _tmp=tempfile.TemporaryDirectory(dir=source,ignore_cleanup_errors=True)
+    home=Path(_tmp.name)
+    os.environ['GAMEVAULT_VAULT_BASE']=str(home)
+    (home/'ui').mkdir()
+    for f in ('index.html','app.js','editor.js','style.css'):
+        shutil.copy(source/'ui'/f,home/'ui'/f)
+    import vault
+    vault.ensure_dirs()
+    img=io.BytesIO()
+    Image.new('RGB',(800,480),'teal').save(img,'PNG')
+    photo=base64.b64encode(img.getvalue()).decode()
+    c=vault.edit_card('create',patch={'title_cn':'Fixture A'},manual=True,cover=photo)
+    vault.catalog.change_gallery(vault,c['id'],add=[photo])
+    vault.edit_card('create',patch={'title_cn':'Fixture B'},manual=True,cover=photo)
 import server
 
 def check():
@@ -55,6 +74,31 @@ def check():
                 time.sleep(.8)
                 wait("detail.querySelector('h1')?.textContent==='Example Title'")
                 assert not js("!!document.querySelector('[data-card=archive],a[href*=archive]')")
+                # Fixture only. Exercise gallery edits without replacing a draft form.
+                js("document.getElementById('manageShots').click()")
+                wait("editor.open && !!document.querySelector('#galleryAdd')")
+                js('''(()=>{const dt=new DataTransfer(),c=document.createElement('canvas');
+                  for(const color of ['red','blue']){
+                    const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,300,150);
+                    const bytes=Uint8Array.from(atob(c.toDataURL().split(',')[1]),s=>s.charCodeAt(0));
+                    dt.items.add(new File([bytes],color+'.png',{type:'image/png'}))
+                  }
+                  document.getElementById('edit-title_cn').value='draft'
+                  const f=document.querySelector('#galleryAdd');f.files=dt.files;f.dispatchEvent(new Event('change'))
+                })()''')
+                wait("editor.querySelectorAll('.galleryGrid figure').length===2")
+                js("window.firstShot=editor.querySelector('.galleryGrid img').src;editor.querySelector('[data-act=right]').click()")
+                wait("editor.querySelector('.galleryGrid img').src.split('&v=')[0]!==window.firstShot.split('&v=')[0]")
+                assert js("document.getElementById('edit-title_cn').value==='draft'")
+                js("editor.close();window.dispatchEvent(new Event('vault-changed'))")
+                wait("detail.querySelectorAll('#film button').length===2")
+                js("document.getElementById('shelfFromDetail').click()")
+                wait("document.querySelector('.shelf').open && !!document.querySelector('.shotSwitch')")
+                js("document.querySelector('.shelf').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown'}))")
+                wait("document.querySelector('.shotSwitch').textContent.includes('2 / 2')")
+                js("document.querySelector('.exitImmersive').click()")
+                wait("!document.querySelector('.shelf').open")
+                print('Gallery write, refresh and vertical browse OK')
                 js("location.hash='/studio/demo'")
                 wait("!!document.querySelector('.editFirm')")
                 js("document.querySelector('.editFirm').click()")

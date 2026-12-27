@@ -85,10 +85,14 @@ class DesktopHandler(server.Handler):
                 private=vault.BASE/'.private-display'
                 compact=vault.BASE/'.compact-display'
                 original=vault.BASE/'.original-title'
+                sort=vault.BASE/'.wall-sort'
+                if action.startswith('sort:') and action[5:] in ('0','1','2','3','4','5'):
+                    sort.write_text(action[5:],encoding='ascii')
+                    return self.reply(200,dict(ok=True))
                 if action=='init':
                     w.set_decorations(False)
                     self.server.frame_ready=True
-                    return self.reply(200,dict(private=private.exists(),compact=compact.exists(),original=original.exists()))
+                    return self.reply(200,dict(sort=sort.read_text(encoding='ascii') if sort.exists() else '0',private=private.exists(),compact=compact.exists(),original=original.exists()))
                 if action in ('hide','show'):
                     if action=='hide':
                         private.touch()
@@ -100,6 +104,14 @@ class DesktopHandler(server.Handler):
                         flag.touch()
                     else:
                         flag.unlink(missing_ok=True)
+                elif action in ('fullscreen','windowed'):
+                    if action=='fullscreen':
+                        if not hasattr(self.server,'prior_fullscreen'):
+                            self.server.prior_fullscreen=w.is_fullscreen()
+                        w.set_fullscreen(True)
+                    elif hasattr(self.server,'prior_fullscreen'):
+                        w.set_fullscreen(self.server.prior_fullscreen)
+                        del self.server.prior_fullscreen
                 elif action=='maximize':
                     (w.unmaximize if w.is_maximized() else w.maximize)()
                 elif action in ('close','minimize','start_dragging'):

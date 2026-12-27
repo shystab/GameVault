@@ -150,7 +150,7 @@ def wait_job(job_id, terminal=("completed", "error", "stopped"), timeout=10):
 
 def png_base64():
     output = io.BytesIO()
-    Image.new("RGB", (1, 1), (20, 40, 60)).save(output, "PNG")
+    Image.new("RGB", (640, 480), (20, 40, 60)).save(output, "PNG")
     return base64.b64encode(output.getvalue()).decode()
 
 
@@ -269,7 +269,7 @@ def stop_retry_and_unknown():
                     if unknown_count["value"] == 1:
                         return tool("lookup_contribute", {"entry": {"id": "must-not-write"}})
                     if unknown_count["value"] == 2:
-                        return tool("shell", {"command": "must-not-run"})
+                        return tool("unknown_command", {"command": "must-not-run"})
                     return content("两项危险调用均已拒绝")
                 if "停止我" in text:
                     if not retry_mode.is_set():
@@ -786,11 +786,30 @@ def web_tools():
         http.shutdown(); http.server_close()
     names = [tool.name for tool in assistant._build_tools({"current_job": None})]
     assert "web_search" in names and "web_fetch" in names and "find_game" in names
-    assert not any(name in names for name in ("shell", "read_file"))
+    assert {"shell","python"} <= set(names) and "read_file" not in names
     print("Assistant web tools OK")
 
 
+def image_only_and_preview():
+    with isolated():
+        made=vault.edit_card("create",patch={"title_cn":"Fixture"})
+        cid=made["id"]
+        job=dict(id="cover",steps=[],messages=[],changed=[],_stop=threading.Event())
+        raw=io.BytesIO()
+        Image.effect_noise((960,640),70).save(raw,"JPEG",quality=90)
+        photo=base64.b64encode(raw.getvalue()).decode()
+        assert len(photo)>ai_capabilities.MAX_ARGUMENT_CHARS
+        assistant._execute_tool(job,"vault_card",dict(action="edit",id=cid,expected=made["revision"],cover=photo))
+        card=vault.load_card(cid)
+        assert card["assets"]["cover"] and len(job["changed"])==1
+        snapshot={p:p.read_bytes() for p in vault.BASE.rglob("*") if p.is_file()}
+        result=json.loads(assistant._execute_tool(job,"vault_card",dict(action="undo",id=cid,dry_run=True)))
+        assert result["dry_run"] and len(job["changed"])==1
+        assert snapshot=={p:p.read_bytes() for p in vault.BASE.rglob("*") if p.is_file()}
+
+
 def check():
+    image_only_and_preview()
     main_flow()
     stop_retry_and_unknown()
     batch_confirmation_and_bridge()

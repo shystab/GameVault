@@ -168,6 +168,7 @@ onMounted(async()=>{
       try{
         const state=await command('init')
         native.value=true
+        $('sort').selectedIndex=Number(state.sort)||0
         compact.value=!!state.compact
         original.value=!!state.original
         document.documentElement.classList.add('desktop')
@@ -195,7 +196,8 @@ onMounted(async()=>{
       if(action)command(action)
     })
     await nextTick()
-    await start({page,firm,items,collection,empty,filters,attachWindow,viewer:viewer.value,shelf:shelf.value})
+    await start({page,firm,items,collection,empty,filters,attachWindow,viewer:viewer.value,
+      shelf:()=>shelf.value,saveSort:native.value?(n:number)=>command('sort:'+n):null})
     ready.value=true
   }catch(e){error.value=String(e)}
 })
@@ -204,7 +206,7 @@ onMounted(async()=>{
   <Viewer ref="viewer"/>
   <Assistant ref="assistant" :desktop="desktop" :count="collection.length" @configure="preferences"/>
   <ImportFlow ref="importer" :desktop="desktop"/>
-  <Shelf v-if="!masked" ref="shelf" :items="items" :original="original"/>
+  <Shelf v-if="!masked" ref="shelf" :native="native" :command="command" :items="items" :original="original"/>
   <div id="frame" v-if="native" class="frame">
     <div class="drag"></div>
     <button data-win="minimize" aria-label="最小化"><Minus/></button>
@@ -331,7 +333,7 @@ onMounted(async()=>{
       </ul>
 
       <h3>使用 AI 整理收藏</h3>
-      <p>左侧“终端”始终可见。未配置时可在终端里打开模型设置；填写 LiteLLM 模型 ID 与自己的 API Key 后，可用自然语言或 / 命令导入作品、补资料、整理分组和报告缺口。支持目录／EXE 作用域、多轮会话、停止、重试和任务撤销。助手只提供受限收藏工具，不是通用 shell。</p>
+      <p>左侧“终端”始终可见。未配置时可在终端里打开模型设置；填写 LiteLLM 模型 ID 与自己的 API Key 后，可用自然语言或 / 命令导入作品、补资料、整理分组和报告缺口。支持目录／EXE 作用域、多轮会话、停止、重试和任务撤销。助手可运行 PowerShell 和 Python。游戏目录只读是助手规则，系统不强制隔离。</p>
       <p>也可以通过 MCP 把收藏交给外部 Agent。内置助手和 DSH 插件使用同一套受限写入能力，不自动公开私人资料。</p>
       <div class="row"><button :disabled="!config" @click="copyConfig">复制 MCP 配置</button><small role="status">{{copyStatus}}</small></div>
       <details><summary>如何连接</summary>

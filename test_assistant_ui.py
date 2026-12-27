@@ -270,7 +270,7 @@ def check():
                     assert js("[...document.querySelectorAll('.termDone button')].some(b=>b.textContent.includes('撤销本次任务'))")
                     no_secret()
                     js("window.__terminalOldDocument=true;document.querySelector('[aria-label=关闭任务终端]').click()")
-                    wait("!window.__terminalOldDocument && document.readyState==='complete' && "
+                    wait("window.__terminalOldDocument && document.readyState==='complete' && "
                          "[...document.querySelectorAll('.game')].some(x=>x.textContent.includes('界面虚构名片'))")
                     no_secret()
                     ws.send(json.dumps(dict(id=999, method='Browser.close')))

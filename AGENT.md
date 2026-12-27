@@ -9,8 +9,8 @@
 ## 当前接口约定
 
 - Tauri 是默认入口，开发目录从 GameVault.bat 启动。服务只监听本机，桌面独有 /api/library、/api/bind、/api/ready、/api/window；/api/card 实现新增、编辑、归档、恢复和撤销（归档/恢复仅保留在接口与 MCP，桌面不提供入口），/api/clue 用于本机调查线索，/api/studio 编辑厂商资料，/api/mcp-config 提供本机 MCP 配置。不要用任意路径替代原生目录选择器。
-- 可选内置助手由 assistant.py、ai_capabilities.py 和 assistant_bridge.py 提供。模型循环使用 smolagents ToolCallingAgent（Apache-2.0），模型与供应商适配使用 LiteLLMModel / LiteLLM（MIT）；模型 ID 和可选接口地址由用户填写，不固定 DeepSeek。配置在 ai.private.json（含 Key，禁止读取、回显、记录或打包）。内置助手与 dsh-gamevault 共用受限 dispatch，不开放 shell、任意文件操作、代码执行、启动程序、归档/删除或公共线索写入；所有收藏写入继续复用 vault/catalog。同一终端 session 以 reset=False 保留多轮上下文，重试沿用原会话，任务记录可关闭后恢复。
-- MCP 有 22 个工具。vault_card 支持 create、edit、archive、restore、undo。创建示例 `{"action":"create","patch":{"title_cn":"收藏标题"}}`。用准确 id 编辑，dry_run 可预览差异，expected 可传预览返回的 revision 防止覆盖并发修改。CLI 等价用法为 `python vault.py card edit <id> --file patch.json --dry-run`。
+- 可选内置助手由 assistant.py、ai_capabilities.py 和 assistant_bridge.py 提供。模型循环使用 smolagents ToolCallingAgent（Apache-2.0），模型与供应商适配使用 LiteLLMModel / LiteLLM（MIT）；模型 ID 和可选接口地址由用户填写，不固定 DeepSeek。配置在 ai.private.json（含 Key，禁止读取、回显、记录或打包）。内置助手另有 shell（PowerShell）和 python，工作目录为本任务 work/。游戏目录只读是助手规则，操作系统不强制隔离。禁止写游戏目录、启动游戏或自行安装包。修改收藏只走 vault_card 等正式接口。外部 MCP 和 DSH 插件不开放这两个执行工具。同一终端 session 以 reset=False 保留多轮上下文，重试沿用原会话，任务记录可关闭后恢复。
+- MCP 有 22 个工具。vault_card 支持 create、edit、archive、restore、undo。创建示例 `{"action":"create","patch":{"title_cn":"收藏标题"}}`。用准确 id 编辑，dry_run 可预览差异，expected 可传预览返回的 revision 防止覆盖并发修改。封面可用 patch._assets.cover 传公开图片 URL，或顶层 cover 传本地图片 base64（PNG/JPEG/WebP，≤8MB）。CLI 等价用法为 `python vault.py card edit <id> --file patch.json --dry-run`。
 - aliases、genres、developers、publishers、releases 等列表传数组为整体替换，传 `{"add":["A"],"remove":["B"]}` 为局部更新。厂商按角色分开，作品和 releases 均可含 credits 数组，每项含 studio_id 和 role（developer / publisher）。保留旧字段。锁定由桌面管理，冲突时不绕过。
 - find_game 传 dlsite=false、steam=false 时只离线查线索库；matched 表示命中字段与证据极性，不保证身份。lookup_draft 在没有名片时保存草稿。lookup_record 绑定已有名片，action 支持 add/list/edit/remove，后两者用 key。lookup_id 仅用于明确关联。lookup-drafts.private.json、clues.private.json 与 .history 不公开。
 - 其余 MCP 工具：dlsite_probe、steam_probe、lookup_get、lookup_validate、lookup_contribute、vault_list、vault_query、vault_get、vault_missing、vault_identify、vault_versions、vault_stats、vault_doctor、vault_validate、vault_export、card_alias_resolve、vault_studio、vault_group（action：list/create/rename/set_color/delete/add_game/remove_game，可改名和换色）。旧 vault_fill 与 group_* 已从 MCP 移除（CLI 保留），写名片统一用 vault_card。
@@ -35,6 +35,8 @@
 手动新建使用稳定的 work-UUID。扫描所得 `<id>` = 游戏目录名（去掉非法字符）。例如 `多娜多娜（ドーナドーナ）`。
 
 ## 2. 命令速查
+
+Windows AI 包由 release.py 从 [Python 官方发行页](https://www.python.org/downloads/release/python-31312/) 获取 3.13.12 x64 embeddable 并核验 SHA-256。构建机安装 requests 和 Pillow 到独立的 _python/packages，不随包提供 pip。
 
 在 GameVault 目录下执行，`python` 使用 Python 3.11+（系统 PATH 中的解释器或绝对路径均可）：
 
@@ -233,3 +235,9 @@ ignored        不是游戏 / 不想整理（如工具、非游戏目录）
 - MCP 用 tools/list 查看参数（22 个工具）：find_game、dlsite_probe、steam_probe、lookup_get、lookup_validate、lookup_draft、lookup_record、lookup_contribute、vault_list、vault_query、vault_get、vault_missing、vault_card、vault_studio、vault_group、vault_identify、vault_versions（默认预览）、vault_stats、vault_doctor、vault_validate、vault_export、card_alias_resolve。写名片用 vault_card（图片放 patch._assets，禁止写 local_path/exe/id/assets），分组用 vault_group；旧 vault_fill 和 group_* 已移除。用 python test_mcp.py 在临时副本中验证，联网失败由模拟测试覆盖。
 
 本地作品检索优先用 vault_query，支持 query、developer、publisher、genre、since、status、group_by，按 next_offset 翻页。find_game 对明确编号只提供待核实候选，需再调用对应 probe。
+
+## v1.2.0 对话与发布
+
+内置助手通过本机 WebSocket 实时显示任务、步骤与消息，断线自动重连，连接不可用时回退 HTTP。重启后恢复最近对话，输入 `/new` 开始新会话。`assistant-sessions.private.json` 保存有限的历史摘要，只留在本地。请勿分享或提交此文件。
+
+`files` 读取所选游戏范围并在任务工作区写文本，`skill` 读取技能，`browser` 按需启动临时 Edge，`image` 查看和比较原图。图片与相关内容可能发送给所选模型。`game/` 只是 files 和 image 的虚拟前缀。PowerShell（shell）与随包 Python（含 requests、Pillow）从 work/ 启动，读取游戏文件时用作用域内的真实绝对路径。游戏目录只读是助手规则，没有操作系统沙箱。脚本以当前用户权限执行，不得修改游戏或绕过收藏写入接口。只连接可信模型。

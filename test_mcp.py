@@ -94,6 +94,17 @@ m.main()"""
             assert not vault.read(vault.Path(tmp)/'cards'/(created['id']+'.json')).get('notes')
             after=call('vault_card',action='edit',id=created['id'],patch={'notes':'已保存'},expected=preview['revision'])
             assert after['diff']['notes']['new']=='已保存'
+            from PIL import Image
+            import base64, io
+            buf=io.BytesIO()
+            Image.new('RGB',(600,400),(40,80,120)).save(buf,'PNG')
+            covered=call('vault_card',action='edit',id=created['id'],cover=base64.b64encode(buf.getvalue()).decode(),expected=after['revision'])
+            assert covered['changed'] and covered['assets']['cover']
+            call('vault_card',True,action='edit',id=created['id'],cover=123)
+            call('vault_list',True,status='bogus')
+            call('vault_list',True,extra='x')
+            call('dlsite_probe',True,rj='bad')
+            call('steam_probe',True,appid='abc')
             call('vault_card',True,action='edit',id='missing',patch={'notes':'x'})
             call('find_game',query='游戏',dlsite=False,steam=False)
             call('lookup_get',id=next((Path(__file__).resolve().parent/'lookup/games').glob('*.json')).stem)

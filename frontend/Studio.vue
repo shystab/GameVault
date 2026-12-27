@@ -35,7 +35,9 @@ async function save(e:Event){
     const {id,revision}=props.firm
     const r=await fetch('/api/studio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,expected:revision,patch})})
     if(!r.ok)throw Error((await r.json()).error)
-    location.reload()
+    edit.value?.close()
+    busy.value=false
+    window.dispatchEvent(new Event('vault-changed'))
   }catch(e){error.value=String(e);busy.value=false}
 }
 </script>

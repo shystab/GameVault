@@ -983,3 +983,15 @@ dialog.assistant::backdrop{background:#08080788;backdrop-filter:blur(5px)}
 .terminalPanel .imageCandidates .candidateCard figcaption a{font:10px/1.4 var(--mono);color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .terminalPanel .imageCandidates .candidateCard figcaption a:last-child{flex:none;color:var(--dim)}
 .termConfirm pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;margin-bottom:12px}
+
+#manageShots{margin-left:auto;font-size:12px;padding:5px 10px}
+.shotSwitch{display:flex;align-items:center;gap:4px;background:#10101270;border-radius:24px;font-size:13px;color:#fff}
+.shotSwitch span{white-space:nowrap;font-variant-numeric:tabular-nums}
+.galleryEdit{scroll-margin-top:78px}
+.galleryGrid{grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr))}
+.galleryGrid figure{position:relative;cursor:grab}
+.galleryGrid img{height:122px;object-fit:contain}
+.galleryGrid button{white-space:nowrap}
+.moveShot{position:absolute;top:5px;right:5px;display:flex;gap:3px}
+.moveShot button{background:#161616cf;color:white}
+@media(hover:hover){.galleryGrid figure:not(:hover):not(:focus-within) .moveShot{opacity:0}}

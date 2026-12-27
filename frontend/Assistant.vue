@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import {computed, nextTick, ref, watch} from 'vue'
+import {chatClient} from './chat.js'
+import {computed, nextTick, ref, watch,onUnmounted} from 'vue'
 import {ImagePlus, Check, ChevronRight, FileBox, FolderOpen, Maximize2, Minimize2, RotateCcw, Square, Terminal, Undo2, X} from 'lucide-vue-next'
 
 type Scope={path:string,kind:'root'|'folder'|'exe'}
@@ -59,7 +60,7 @@ const clearedThrough=ref('')
 const history=ref<string[]>([])
 let historyIndex=0
 let timer:ReturnType<typeof setTimeout>|null=null
-let polling=''
+let pushVersion=0
 const descriptions:Record<string,string>={
   '/scan':'只读识别所选目录或 EXE', '/import':'导入所选作品', '/missing':'查看收藏缺少哪些资料',
   '/new':'开始新对话', '/clear':'清屏，保留上下文', '/undo':'撤销最近任务的改动',
@@ -96,6 +97,7 @@ function shortcuts(e:KeyboardEvent){
   }
 }
 const activity:Record<string,string>={
+  browser:'正在浏览网页',image:'正在查看图片',files:'正在处理文件',skill:'正在查阅技能说明',
   vault_query:'正在筛选收藏',image_view:'正在辨认截图中的文字和画面',image_search:'正在查找图片出处',
   mcp_list:'正在查看已允许的外部工具',mcp_call:'正在等待外部工具返回',
   web_search:'正在搜索公开资料',web_fetch:'正在阅读网页',find_game:'正在比对作品线索',
@@ -127,26 +129,11 @@ function progress(job:Job){
     :last.status==='error'?'这一步没成功，正在检查原因':'正在整理结果'
   return finding?finding+'，'+now:now
 }
-const sessionId=ref(localStorage.aiTerminalSession||crypto.randomUUID())
-localStorage.aiTerminalSession=sessionId.value
+const sessionId=ref('')
 try{scope.value=JSON.parse(localStorage.aiTerminalScope||'null')}catch{scope.value=null}
-try{history.value=JSON.parse(localStorage.aiTerminalHistory||'[]')}catch{history.value=[]}
-historyIndex=history.value.length
 
 const current=computed(()=>jobs.value.at(-1)||null)
 const visibleJobs=computed(()=>jobs.value.slice(hiddenJobCount.value))
-function cacheKey(){return 'aiTerminalJobs:'+sessionId.value}
-function readCache():Job[]{
-  try{
-    const rows=JSON.parse(localStorage.getItem(cacheKey())||'[]')
-    if(!Array.isArray(rows))return []
-    return rows.filter(x=>x&&typeof x.id==='string').map((x:Job)=>['queued','running','needs_confirmation'].includes(x.status)
-      ? {...x,status:'stopped',error:'应用已重启，任务已中断',confirmation:null}:x)
-  }catch{return[]}
-}
-function writeCache(){
-  try{localStorage.setItem(cacheKey(),JSON.stringify(visibleJobs.value.slice(-12)))}catch{}
-}
 watch(()=>!busy.value&&!['queued','running','needs_confirmation'].includes(current.value?.status||''),ready=>{
   if(ready&&dialog.value?.open)nextTick(()=>input.value?.focus({preventScroll:true}))
 })
@@ -154,6 +141,10 @@ const active=computed(()=>!!current.value&&['queued','running','needs_confirmati
 const scopeLabel=computed(()=>scope.value?({root:'批量根目录',folder:'游戏目录',exe:'EXE 主程序'}[scope.value.kind]+' · '+scope.value.path):'当前收藏')
 
 async function api(path:string,body?:unknown){
+  if(body!==undefined){
+    const pending=channel.send(path,body)
+    if(pending)return pending
+  }
   const r=await fetch('/api/assistant/'+path,body===undefined?undefined:{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
   })
@@ -165,22 +156,43 @@ async function loadStatus(){
   try{status.value=await api('status') as Status}
   catch(e){error.value=(e as Error).message}
 }
-async function restore(){
-  try{
-    let serverJobs:Job[]=[]
-    try{serverJobs=(await api('session?id='+encodeURIComponent(sessionId.value)) as {jobs:Job[]}).jobs||[]}catch{}
-    const cached=readCache()
-    const merged=[...cached.filter(c=>!serverJobs.some(s=>s.id===c.id)),...serverJobs]
-      .sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||'')))
-    jobs.value=merged.slice(-12)
-    // Keep clear-screen anchored even as the rolling window evicts old rows.
-    const lastHidden=clearedThrough.value
-    hiddenJobCount.value=lastHidden?jobs.value.findIndex(row=>row.id===lastHidden)+1:0
-    if(current.value&&['queued','running','needs_confirmation'].includes(current.value.status))poll(current.value.id)
-    writeCache()
-    await scroll()
-  }catch(e){error.value=(e as Error).message}
+function loadSession(state:{session_id:string,jobs:Job[]}){
+  if(sessionId.value!==state.session_id){
+    history.value=state.jobs.flatMap(j=>j.messages.filter(m=>m.role==='user').map(m=>m.content))
+    historyIndex=history.value.length
+    clearedThrough.value=''
+  }
+  sessionId.value=state.session_id
+  jobs.value=state.jobs
+  hiddenJobCount.value=clearedThrough.value?jobs.value.findIndex(row=>row.id===clearedThrough.value)+1:0
 }
+async function restore(){
+  const before=pushVersion
+  try{
+    const data=await api('session')
+    if(pushVersion===before)loadSession(data)
+    fallback()
+    await scroll()
+  }catch(e){error.value=(e as Error).message;fallback()}
+}
+function fallback(){
+  if(timer)clearTimeout(timer)
+  if(!channel.online()&&active.value)timer=setTimeout(restore,1800)
+}
+const channel=chatClient((packet:any)=>{
+  pushVersion++
+  if(timer)clearTimeout(timer)
+  const el=terminal.value
+  const follow=!el||el.scrollHeight-el.scrollTop-el.clientHeight<72
+  if(packet.type==='session')loadSession(packet)
+  else if(packet.job.session_id===sessionId.value)upsert(packet.job)
+  if(!active.value&&current.value?.changed.length){
+    finishedChanged.value=true
+    window.dispatchEvent(new Event('vault-changed'))
+  }
+  if(follow)scroll()
+},fallback)
+onUnmounted(()=>{channel.close();if(timer)clearTimeout(timer)})
 async function scroll(){
   await nextTick()
   terminal.value?.scrollTo({top:terminal.value.scrollHeight,behavior:'smooth'})
@@ -189,28 +201,11 @@ function upsert(next:Job){
   const index=jobs.value.findIndex(row=>row.id===next.id)
   if(index<0)jobs.value.push(next)
   else jobs.value[index]=next
-  writeCache()
-}
-async function poll(id:string){
-  if(timer)clearTimeout(timer)
-  polling=id
-  try{
-    const next=await api('job?id='+encodeURIComponent(id)) as Job
-    if(polling!==id)return
-    const el=terminal.value
-    const follow=!el||el.scrollHeight-el.scrollTop-el.clientHeight<72
-    upsert(next)
-    if(follow)await scroll()
-    if(['queued','running','needs_confirmation'].includes(next.status))timer=setTimeout(()=>poll(id),600)
-    else{
-      if(next.changed.length)finishedChanged.value=true
-      if(dialog.value?.open&&(document.activeElement===document.body||document.activeElement===dialog.value))input.value?.focus()
-    }
-  }catch(e){if(polling===id)error.value=(e as Error).message}
 }
 async function open(){
   error.value='';notice.value=''
   if(!dialog.value?.open)dialog.value?.showModal()
+  channel.connect()
   await Promise.all([loadStatus(),restore()])
   input.value?.focus()
 }
@@ -227,7 +222,7 @@ function commandText(command:string){
   return ''
 }
 async function execute(raw:string){
-  if(raw==='/new'){newSession();return}
+  if(raw==='/new'){await newSession();return}
   if(raw==='/clear'){clearScreen();return}
   if(raw==='/help'){helpVisible.value=!helpVisible.value;await scroll();return}
   if(raw==='/model'){notice.value=status.value.configured?`当前模型：${status.value.model} · ${status.value.base_url||'默认接口'}`:'尚未配置模型，请打开模型设置。';return}
@@ -241,25 +236,27 @@ async function execute(raw:string){
   busy.value=true;error.value='';notice.value='';helpVisible.value=false
   try{
     const image=picture.value?await encodeImage(picture.value):undefined
-    const id=await api('run',{message,session_id:sessionId.value,scope:scope.value,image}) as string
+    await api('run',{message,session_id:sessionId.value||undefined,scope:scope.value,image})
     picture.value=null
-    await restore()
-    await poll(id)
+    if(!channel.online())await restore()
   }catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
 }
-function newSession(){
+async function newSession(){
   if(active.value||busy.value)return
-  picture.value=null;localStorage.removeItem(cacheKey());polling='';draft.value='';history.value=[];historyIndex=0;localStorage.removeItem('aiTerminalHistory')
-  sessionId.value=crypto.randomUUID();localStorage.aiTerminalSession=sessionId.value
-  jobs.value=[];clearedThrough.value='';hiddenJobCount.value=0;notice.value='已开始新会话';error.value='';helpVisible.value=false;input.value?.focus()
+  busy.value=true
+  try{
+    loadSession(await api('new',{}))
+    picture.value=null;draft.value='';history.value=[];historyIndex=0
+    notice.value='已开始新会话';error.value='';helpVisible.value=false;input.value?.focus()
+  }catch(e){error.value=(e as Error).message}
+  finally{busy.value=false}
 }
 async function send(){
   const raw=draft.value.trim()||(picture.value?'请识别这张截图中的游戏，给出线索，不要写入。':'')
   if(!raw||busy.value||active.value)return
   if(menu.value.length){draft.value='';await execute(menu.value[selected.value]);return}
   history.value=[...history.value.filter(row=>row!==raw),raw].slice(-50)
-  localStorage.aiTerminalHistory=JSON.stringify(history.value)
   historyIndex=history.value.length
   draft.value=''
   await execute(raw)
@@ -276,8 +273,8 @@ async function retry(target:Job){
   if(active.value)return
   busy.value=true;error.value=''
   try{
-    const id=await api('retry',{id:target.id}) as string
-    await restore();await poll(id)
+    await api('retry',{id:target.id})
+    if(!channel.online())await restore()
   }catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
 }
@@ -286,7 +283,7 @@ async function confirmOperation(approved:boolean){
   busy.value=true;error.value=''
   try{
     upsert(await api('confirm',{id:current.value.id,approved}) as Job)
-    poll(current.value.id)
+    fallback()
   }catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
 }
@@ -324,7 +321,7 @@ function configure(){
   emit('configure')
 }
 function close(){dialog.value?.close()}
-function onClose(){picture.value=null;if(finishedChanged.value)location.reload()}
+function onClose(){picture.value=null;if(finishedChanged.value){finishedChanged.value=false;window.dispatchEvent(new Event('vault-changed'))}}
 function backdrop(e:MouseEvent){if(e.target===dialog.value)close()}
 function onKeydown(e:KeyboardEvent){
   if(e.isComposing)return

@@ -42,15 +42,9 @@ python release.py --legacy   # 旧 pywebview 便携包（仅兼容用途）
 
 ## 发布 GitHub Release
 
-1. **公开仓库用干净内容**：不要推送当前私有数据仓库的历史——`cards/`、`studios/`、`series/`、`assets/` 和私人文件都在里面。建议新建公开仓库，把源码文件（或用 `GameVault-Tauri-source.zip` 解压后的内容）作为首个提交；`cards/`、`studios/`、`series/`、`assets/`、`config.local.json`、`.history/`、`clues.private.json`、`notes.private.json`、`lookup-drafts.private.json`、`lookup-contributions/` 都不要入库。
-2. **许可证**：仓库已附 `LICENSE`（MIT + NO CLAUDE License / MITNC-1.0，版权行改为 `shystab`；源自 https://github.com/the-shop/mitnc ，非 OSI 开源许可）；如修改条款需同步 README 的「许可」一节。第三方组件（Vue、Vite、Lucide、PyTauri 等）声明见 `ui/NOTICES.txt` 和打包产物 `notices/`。
-3. **更新版本并打 tag**：修改 `tauri.conf.json` 的 `version` 后提交，在公开仓库打 `v1.0.0` 并推送。
-4. **创建 Release**：把 `dist/` 三个 zip 上传。保持资产文件名稳定，README 和 Agent 才能用直链：
-   `https://github.com/shystab/GameVault/releases/latest/download/GameVault-Tauri-windows-x64.zip`
-   网页端 Draft a new release 或 `gh release create v1.0.0 dist/GameVault-Tauri-windows-x64.zip dist/GameVault-Tauri-source.zip dist/GameLookup-skill.zip --title "GameVault v1.0.0" --notes-file RELEASE_NOTES.md`。
-5. **Release 说明**：写清 Windows 10/11 x64 + WebView2、exe 未签名（SmartScreen 可能提示）、下载包不含任何游戏/资源，以及三个资产的 SHA256（`release.py` 输出）。
-6. **发布后自检**：从 Release 重新下载三个 zip；Windows 包解压到空目录能启动并显示空库欢迎页；`GameLookup-skill.zip` 解压后 `python tools/lookup.py validate` 通过；按 README 里的 Agent 安装提示走一遍。
-7. 仓库 About 区建议填：`AI Agent 维护的本地游戏收藏展柜 + MCP + GameLookup 找游戏线索库`，Topics：`mcp`、`ai-agent`、`local-first`、`tauri`、`vue`、`game-library`、`galgame`。成人向提示写进 README 顶部，仓库里不放露骨图片。
+1. 在干净副本里运行 npm run build 和所有 test_*.py，测试使用临时库、无头 Edge 和本地模拟服务。再运行 python release.py。
+2. 核对 dist 下三个 zip 的文件清单、隐私扫描和 SHA256。解压空库运行 GameVault.exe --smoke。AI 版构建需要网络获取校验过的 Python 3.13.12 和预置依赖，还需检查 _python/python.exe 能导入 requests、PIL、pychrome。更新程序前备份，仅整目录替换程序及运行库，保留本地数据与设置。
+3. 公开仓库只同步源码白名单，基于最新 origin/main 和 origin/ai 分别提交，禁止推送私有仓库历史。轻量版标记 v1.2.0 并设为 latest，AI 版标记 v1.2.0-ai 并设为预发布。分别上传 Windows、源码和 Skill 三个资产，下载验证哈希及最新版本指向。
 
 ## 备份与私有数据
 
@@ -59,3 +53,9 @@ python release.py --legacy   # 旧 pywebview 便携包（仅兼容用途）
 运行时生成的私有文件（均已 gitignore）：`.history/`、`clues.private.json`、`notes.private.json`、`lookup-drafts.private.json`、`lookup-contributions/`、`.private-display`、`.compact-display`、`.original-title`。`ai.private.json`（内置助手的本地模型配置与 Key）和 `ai-undo.private.json`（跨进程撤销记录）也已 gitignore，并由发布白名单排除。`ui/*.json` 可以随时用 `python vault.py export` 重新生成。
 
 升级时先备份，再把私有数据复制到新解压目录；静态资源 `GameLookup-skill.zip` 不包含任何私人文件。
+
+## v1.2.0 对话与发布
+
+内置助手通过本机 WebSocket 实时显示任务、步骤与消息，断线自动重连，连接不可用时回退 HTTP。重启后恢复最近对话，输入 `/new` 开始新会话。`assistant-sessions.private.json` 保存有限的历史摘要，只留在本地。请勿分享或提交此文件。
+
+`files` 读取所选游戏范围并在任务工作区写文本，`skill` 读取技能，`browser` 按需启动临时 Edge，`image` 查看和比较原图。图片与相关内容可能发送给所选模型。`game/` 只是 files 和 image 的虚拟前缀。PowerShell（shell）与随包 Python（含 requests、Pillow）从 work/ 启动，读取游戏文件时用作用域内的真实绝对路径。游戏目录只读是助手规则，没有操作系统沙箱。脚本以当前用户权限执行，不得修改游戏或绕过收藏写入接口。只连接可信模型。

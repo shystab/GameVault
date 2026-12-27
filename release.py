@@ -1,6 +1,8 @@
 """Build clean archives without copying a working library or its git history."""
 from pathlib import Path
 import hashlib
+import tempfile
+from urllib.request import urlopen
 import subprocess
 import sys
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -13,7 +15,7 @@ TAURI = '--legacy' not in sys.argv
 APP = WORK/('tauri' if TAURI else 'out')/'GameVault'
 FILES = [
     'SKILL.md','AGENT.md','LICENSE','README.md','CONTRIBUTING.md','docs/DEVELOPMENT.md','docs/screenshots/detail.jpg','docs/screenshots/immersive.jpg','requirements.txt','requirements-desktop.txt',
-    'research.py','vault.py','catalog.py','versions.py','server.py','mcp_server.py','assistant.py','assistant_web.py','assistant_extra.py','test_extensions.py','test_research.py','ai_capabilities.py','assistant_bridge.py','desktop.py','tauri_desktop.py','tauri.conf.json','gamevault.ico',
+    'assistant_ws.py','test_session.py','assistant_browser.py','assistant_tools.py','notices/pychrome/LICENSE','test_workspace.py','research.py','vault.py','catalog.py','versions.py','server.py','mcp_server.py','assistant.py','assistant_web.py','assistant_extra.py','test_extensions.py','test_research.py','ai_capabilities.py','assistant_bridge.py','desktop.py','tauri_desktop.py','tauri.conf.json','gamevault.ico',
     'test_api.py','test_mcp.py','test_catalog.py','test_skill.py','test_ui.py','test_portable.py','test_assistant.py','test_assistant_api.py','test_assistant_ui.py','release.py','GameVault.bat','打开卡片墙.bat',
     'ui/NOTICES.txt','ui/index.html','ui/editor.js','ui/style.css','ui/app.js',
     'notices/AGENT-RUNTIME.txt','notices/smolagents/LICENSE','notices/litellm/LICENSE',
@@ -46,6 +48,34 @@ def skill_zip(target):
     return target
 
 
+def add_python(archive):
+    """Stage the official isolated interpreter and wheels only on the build machine."""
+    url="https://www.python.org/ftp/python/3.13.12/python-3.13.12-embed-amd64.zip"
+    digest="76f238f606250c87c6beac75dccd35ee99070a13490555936abb6cb64ecce3d0"
+    WORK.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=WORK) as tmp:
+        src=Path(tmp)/"embed.zip"
+        cached=WORK/"python-3.13.12-embed-amd64.zip"
+        if cached.exists():
+            src=cached
+        else:
+            with urlopen(url,timeout=60) as response:
+                src.write_bytes(response.read())
+        if hashlib.sha256(src.read_bytes()).hexdigest()!=digest:
+            raise ValueError("Python embeddable SHA-256 mismatch")
+        runtime=Path(tmp)/"_python"
+        with ZipFile(src) as bundle:
+            bundle.extractall(runtime)
+        (runtime/"python313._pth").write_text("python313.zip\n.\npackages\n",encoding="ascii")
+        subprocess.run([sys.executable,"-m","pip","install","--disable-pip-version-check",
+                        "--only-binary=:all:","--platform=win_amd64","--python-version=3.13",
+                        "--implementation=cp","--abi=cp313","--no-compile","--target",str(runtime/"packages"),
+                        "requests>=2.32,<3","Pillow>=10,<14","pychrome==0.2.4"],check=True)
+        for file in runtime.rglob("*"):
+            if file.is_file() and not file.is_relative_to(runtime/"packages"/"bin"):  # pip launchers embed the build interpreter path
+                archive.write(file,"GameVault/_python/"+file.relative_to(runtime).as_posix())
+
+
 def package():
     OUT.mkdir(exist_ok=True)
     skill_zip(OUT/'GameLookup-skill.zip')
@@ -62,9 +92,10 @@ def package():
             z.writestr('GameVault/.gitignore',(ROOT/'.gitignore').read_text(encoding='utf8')+
                        '\ncards/\nstudios/\nseries/\ngroups.json\naliases.json\n.venv/\n')
             if kind=='source':
-                for name in ['package.json','package-lock.json','vite.config.js','frontend/App.vue','frontend/Assistant.vue','frontend/ImportFlow.vue','frontend/Room.vue','frontend/Viewer.vue','frontend/Studio.vue','frontend/Shelf.vue','frontend/motion.js','frontend/library.js','frontend/main.ts']:
+                for name in ['package.json','package-lock.json','vite.config.js','frontend/App.vue','frontend/chat.js','frontend/Assistant.vue','frontend/ImportFlow.vue','frontend/Room.vue','frontend/Viewer.vue','frontend/Studio.vue','frontend/Shelf.vue','frontend/motion.js','frontend/library.js','frontend/main.ts']:
                     z.write(ROOT/name,'GameVault/'+name)
             if kind=='windows-x64':
+                add_python(z)
                 z.write(APP/'GameVault.exe','GameVault/GameVault.exe')
                 for p in (APP/('_runtime' if TAURI else '_internal')).rglob('*'):
                     if p.is_file():
@@ -82,6 +113,11 @@ def package():
                 license_path=Path(sys.base_prefix)/'LICENSE.txt'
                 if license_path.exists():
                     z.write(license_path,'GameVault/notices/python/LICENSE.txt')
+        with ZipFile(target) as check:
+            for name in check.namelist():
+                rel=Path(name).parts[1:]
+                if not rel or rel[0] in {"cards","assets","studios","series",".history","config.local.json","aliases.json","groups.json"} or any(".private." in part for part in rel):
+                    raise ValueError("Private file in archive")
         print(target.name,target.stat().st_size,hashlib.sha256(target.read_bytes()).hexdigest())
 
 

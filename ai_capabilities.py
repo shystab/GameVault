@@ -161,7 +161,13 @@ def validate_arguments(name, arguments):
     args = arguments or {}
     if not isinstance(args, dict):
         raise ValueError("工具参数必须是 JSON 对象")
-    if len(json.dumps(args, ensure_ascii=False)) > MAX_ARGUMENT_CHARS:
+    # Binary attachments have their own limit, independent of the text budget.
+    text_args=args
+    if name in ("vault_card","import_confirm") and isinstance(args.get("cover"),str):
+        if len(args["cover"])>11_000_000:
+            raise ValueError("封面过大，请使用 8 MB 以内的图片")
+        text_args={k:v for k,v in args.items() if k!="cover"}
+    if len(json.dumps(text_args, ensure_ascii=False)) > MAX_ARGUMENT_CHARS:
         raise ValueError("工具参数过大")
     schema = TOOLS[name]["inputSchema"]
     props = schema["properties"]
@@ -361,6 +367,9 @@ class CapabilityDispatcher:
             latest = next((op for op in reversed(self._operations(job_id))
                            if op["kind"] in ("card_create", "card_edit") and op["id"] == cid
                            and not op["undone"]), None)
+            if args.get("dry_run"):
+                action = "archive" if latest and latest["kind"]=="card_create" else "undo"
+                return self.vault.edit_card(action, cid, expected=args.get("expected"), dry_run=True)
             if latest is not None and latest["kind"] == "card_create":
                 current = self.vault.load_card(cid)
                 if catalog.revision(current) != latest["after"]:
@@ -392,7 +401,7 @@ class CapabilityDispatcher:
         result = self.vault.edit_card(
             action, cid, patch, expected=args.get("expected"),
             dry_run=dry_run, cover=args.get("cover"))
-        if not result.get("dry_run"):
+        if result.get("changed"):
             kind = "card_create" if action == "create" else "card_edit"
             operation = {"kind": kind, "id": result["id"],
                          "before": result.get("revision"), "after": result["revision"]}

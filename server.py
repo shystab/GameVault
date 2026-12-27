@@ -9,6 +9,7 @@ import json
 import subprocess, re, vault
 import assistant
 import assistant_web
+import assistant_ws
 import catalog
 from pathlib import Path
 import uuid
@@ -38,7 +39,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(405)
 
     def end_headers(self):
-        self.send_header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header('Content-Security-Policy', f"default-src 'self'; connect-src 'self' ws://127.0.0.1:{self.server.server_port}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
         self.send_header('Referrer-Policy','no-referrer')
         super().end_headers()
 
@@ -46,8 +47,13 @@ class Handler(SimpleHTTPRequestHandler):
         if self.headers.get('Host')!='127.0.0.1:'+str(self.server.server_port):
             return self.send_error(403)
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path=='/api/assistant/ws':
+            return assistant_ws.serve(self)
         if parsed.path=='/api/assistant/image':
             return self._assistant_image((urllib.parse.parse_qs(parsed.query).get('url') or [''])[0])
+        if parsed.path=='/api/changes':
+            meta=Path(UI)/'meta.json'
+            return self.reply(200,{'stamp':str(meta.stat().st_mtime_ns) if meta.exists() else ''})
         if parsed.path=='/api/mcp-config':
             return self.reply(200,dict(mcpServers=dict(gamevault=dict(
                 command='python',args=[str(vault.BASE/'mcp_server.py')]))))
@@ -60,7 +66,7 @@ class Handler(SimpleHTTPRequestHandler):
             except KeyError:
                 return self.reply(404,dict(error='任务不存在'))
         if parsed.path=='/api/assistant/session':
-            session_id=urllib.parse.parse_qs(parsed.query).get('id',[''])[0]
+            session_id=urllib.parse.parse_qs(parsed.query).get('id',[None])[0]
             try:
                 return self.reply(200,assistant.get_session(session_id))
             except ValueError as e:
@@ -118,19 +124,8 @@ class Handler(SimpleHTTPRequestHandler):
                     if set(body)-{'base_url','model','api_key'}:
                         raise ValueError('测试参数无效')
                     result=assistant.test_connection(body.get('base_url'),body.get('model'),body.get('api_key'))
-                elif action=='run':
-                    if 'message' not in body or set(body)-{'message','session_id','scope','image'}:
-                        raise ValueError('对话参数无效')
-                    result=assistant.run(body.get('message'),session_id=body.get('session_id','default'),
-                                         scope=body.get('scope'),image=body.get('image'))
-                elif action in ('stop','retry','undo'):
-                    if set(body)!={'id'}:
-                        raise ValueError('任务参数无效')
-                    result=getattr(assistant,action)(body.get('id'))
-                elif action=='confirm':
-                    if set(body)!={'id','approved'}:
-                        raise ValueError('确认参数无效')
-                    result=assistant.confirm(body.get('id'),body.get('approved'))
+                elif action in ('run','stop','retry','undo','confirm','new'):
+                    result=assistant_ws.command(action,body)
                 else:
                     return self.reply(404,dict(error='未知助手接口'))
             elif self.path=='/api/groups' and body.get('action')!='list':
@@ -146,8 +141,14 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError('无效的厂商请求')
                 with lock:
                     result=vault.studio_profile(**body)
+            elif self.path=='/api/refresh':
+                if self.headers.get('Origin')!='http://'+host:
+                    raise ValueError('来源无效')
+                with lock:
+                    vault.cmd_export(None)
+                result=dict(ok=True)
             elif self.path=='/api/gallery':
-                if set(body)-{'id','expected','add','remove','cover'} or self.headers.get('Origin')!='http://'+host:
+                if set(body)-{'id','expected','add','remove','cover','replace','order'} or self.headers.get('Origin')!='http://'+host:
                     raise ValueError('无效的图片编辑请求')
                 with lock:
                     result=catalog.change_gallery(vault,**body)

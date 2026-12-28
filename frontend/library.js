@@ -92,6 +92,9 @@ function render(){
   const parent=byId(({studio:studios,series,group:groups})[route]||[]).get(id)
   view.firm.value=route==='studio'?parent:null
   view.page.value={route,title:parent?name(parent):({studios:'厂商',series:'系列',groups:'分组'}[route]||'我的收藏'),list:!!list,homepage:/^https?:\/\//i.test(parent?.homepage)?parent.homepage:""}
+  const entry=(c,developer=dev(c))=>({id:c.id,url:href('game',c.id),title:name(c),original:c.title_jp,dev:developer,year:String(c.release||'').match(/^[0-9]{4}/)?.[0],ratio:c.cover_ratio,
+    shots:(c.assets?.shots||[]).map(f=>src(c,f,false)),cover:c.assets?.cover?src(c,c.thumbs.cover,true):null,art:c.assets?.cover?src(c,c.assets.cover,false):null})
+  view.collection.value=cards.filter(c=>!c.archived&&!c.duplicate_of&&c.status!=='ignored').map(c=>entry(c))
   if(list){
     view.items.value=list.filter(r=>match(r)).map(r=>{
       const ids=r.works||r.ids
@@ -115,10 +118,11 @@ function render(){
     (c.rating||0)>=(has('评分','≥4')?4:has('评分','≥3')?3:0))
   const compare=[null,(a,b)=>b.rating-a.rating,(a,b)=>String(b.release||'').localeCompare(a.release||''),(a,b)=>name(a).localeCompare(name(b),'zh'),(a,b)=>String(b.updated).localeCompare(a.updated),(a,b)=>b.size_mb-a.size_mb][$('sort').selectedIndex]
   if(compare)visible.sort(compare)
+  if(!route){
+    const ranks=new Map(view.pinned().map((id,index)=>[id,index]))
+    visible.sort((a,b)=>(ranks.get(a.id)??Infinity)-(ranks.get(b.id)??Infinity))
+  }
 
-  const entry=(c,developer=dev(c))=>({id:c.id,url:href('game',c.id),title:name(c),original:c.title_jp,dev:developer,
-    shots:(c.assets?.shots||[]).map(f=>src(c,f,false)),cover:c.assets?.cover?src(c,c.thumbs.cover,true):null,art:c.assets?.cover?src(c,c.assets.cover,false):null})
-  view.collection.value=cards.filter(c=>!c.archived&&!c.duplicate_of&&c.status!=='ignored').map(c=>entry(c))
   view.empty.value=!cards.length
   view.items.value=visible.map(c=>entry(c,route==='studio'
     ? [['developer','开发'],['publisher','发行']].filter(([k])=>parent?.roles?.[k]?.includes(c.id)).map(([,label])=>label).join(' · ')
@@ -300,10 +304,11 @@ document.onkeydown=e=>{
   if(detail.open&&!$('zoom').open&&!$('editor').open&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();gallery(slide+(e.key==='ArrowLeft'?-1:1))}
   if(document.querySelector('dialog[open]'))return
   if(e.key==='/'&&document.activeElement!==search){e.preventDefault();search.focus()}
-  if(e.key==='Escape'){search.value='';render()}
+  if(e.key==='Escape'&&!document.querySelector(':popover-open')){search.value='';render()}
 }
 navigate()
 
 
 if(desktop)await api('ready',{})
+return render
 }

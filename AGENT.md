@@ -233,6 +233,6 @@ ignored        不是游戏 / 不想整理（如工具、非游戏目录）
 
 本地作品检索优先用 vault_query，支持 query、developer、publisher、genre、since、status、group_by，按 next_offset 翻页。find_game 对明确编号只提供待核实候选，需再调用对应 probe。
 
-## v1.2.0 对话与发布
+## v1.3.0 对话与发布
 
-轻量版只提供对话入口，可复制问题给外部助手。兼容的同源服务可通过 WebSocket 对接。此版不含内置助手、脚本执行环境或 AI 会话文件，需要内置功能请下载 [AI 预览版](https://github.com/shystab/GameVault/releases/tag/v1.2.0-ai)。
+轻量版只提供对话入口，可复制问题给外部助手。兼容的同源服务可通过 WebSocket 对接。此版不含内置助手、脚本执行环境或 AI 会话文件，需要内置功能请下载 [AI 预览版](https://github.com/shystab/GameVault/releases/tag/v1.3.0-ai)。

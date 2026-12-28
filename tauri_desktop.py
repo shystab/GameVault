@@ -78,9 +78,19 @@ class DesktopHandler(server.Handler):
         if self.path=='/api/window':
             try:
                 size=int(self.headers.get('Content-Length',0))
-                if not 0<size<=128:
+                if not 0<size<=524288:
                     raise ValueError()
-                action=json.loads(self.rfile.read(size))['action']
+                request=json.loads(self.rfile.read(size))
+                action=request['action']
+                display=vault.BASE/'display.private.json'
+                if action=='display':
+                    prefs=request['display']
+                    if not isinstance(prefs,dict) or set(prefs)-{'rack','spot','dev','scale','mode','pins','poses'}:
+                        raise ValueError()
+                    vault.write(display,prefs)
+                    return self.reply(200,dict(ok=True))
+                if size>128:
+                    raise ValueError()
                 w=self.server.window()
                 private=vault.BASE/'.private-display'
                 compact=vault.BASE/'.compact-display'
@@ -92,7 +102,11 @@ class DesktopHandler(server.Handler):
                 if action=='init':
                     w.set_decorations(False)
                     self.server.frame_ready=True
-                    return self.reply(200,dict(sort=sort.read_text(encoding='ascii') if sort.exists() else '0',private=private.exists(),compact=compact.exists(),original=original.exists()))
+                    try:
+                        prefs=vault.read(display)
+                    except (OSError, ValueError, RecursionError):
+                        prefs={}
+                    return self.reply(200,dict(display=prefs,sort=sort.read_text(encoding='ascii') if sort.exists() else '0',private=private.exists(),compact=compact.exists(),original=original.exists()))
                 if action in ('hide','show'):
                     if action=='hide':
                         private.touch()

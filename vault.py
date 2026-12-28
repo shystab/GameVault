@@ -1088,6 +1088,19 @@ def studio_profile(id=None, expected=None, patch=None):
     return dict({k:v for k,v in row.items() if k!='logo'},revision=catalog.revision(row),has_logo=bool(row.get('logo')))
 
 
+def cover_ratio(cid, thumb):
+    # Only inspect generated thumbnails. Old libraries can still measure the image in the UI.
+    if not thumb:
+        return None
+    try:
+        from PIL import Image
+        card_path(cid)
+        with Image.open(BASE/'assets'/cid/'thumb'/thumb) as im:
+            return round(im.width / im.height, 5)
+    except (OSError, ValueError, ImportError, ZeroDivisionError):
+        return None
+
+
 def cmd_export(args):
     ui = BASE/'ui'
     ui.mkdir(exist_ok=True)
@@ -1115,6 +1128,7 @@ def cmd_export(args):
         def thumb(f):
             return Path(f).stem+'.webp' if f else None
         c['thumbs'] = dict(cover=thumb(assets.get('cover')),shots=list(map(thumb,assets.get('shots') or [])))
+        c['cover_ratio'] = cover_ratio(i,c['thumbs']['cover'])
         c['copies'] = [dict(x,folder_ok=bool(d) and not c.get('archived') and c.get('status')!='ignored',exe_ok=bool(e) and not c.get('archived') and c.get('status')!='ignored') for x in copies(c) for d,e in [paths(x)]]
         c['clues'] = [dict(row,key=catalog.revision(row)) for row in clues.get(i,[])]
         # Prefer exact platform references over title-only clues.

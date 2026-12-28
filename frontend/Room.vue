@@ -2,60 +2,58 @@
 import {ref,computed,watch} from 'vue'
 import {X,Pencil,Check,Plus,Minus,Trash2,RotateCcw,Move,LibraryBig} from 'lucide-vue-next'
 
-type Item={id:string,title:string,url:string,cover?:string,original?:string,dev?:string}
+type Item={id:string,title:string,url:string,cover?:string,ratio?:number,original?:string,dev?:string}
 type Pose={x:number,y:number,scale:number,z:number}
-const props=defineProps<{items:Item[],original:boolean}>()
+const props=defineProps<{items:Item[],original:boolean,pins:string[],saved:Record<string,Pose>|null}>()
+const emit=defineEmits<{save:[poses:Record<string,Pose>]}>()
 const dialog=ref<HTMLDialogElement>(),stage=ref<HTMLElement>()
 const editing=ref(false),selected=ref(''),poses=ref<Record<string,Pose>>({})
-const STORAGE='gamevault-room-v1'
+
 const label=(item:Item)=>props.original&&item.original||item.title
 const clamp=(n:number,min:number,max:number)=>Math.min(max,Math.max(min,n))
-const spots:Pose[]=[
-  {x:.5,y:.34,scale:1.18,z:5},{x:.23,y:.31,scale:.86,z:3},{x:.77,y:.31,scale:.86,z:3},
-  {x:.35,y:.59,scale:.68,z:2},{x:.65,y:.59,scale:.68,z:2},{x:.1,y:.56,scale:.58,z:1},{x:.9,y:.56,scale:.58,z:1}
-]
 let loaded=false
 function save(){
-  localStorage.setItem(STORAGE,JSON.stringify(poses.value))
+  if(loaded)emit('save',poses.value)
 }
 function place(ids:string[]){
   const next={...poses.value}
-  ids.forEach(id=>{
-    const n=Object.keys(next).length,base=spots[n%spots.length],ring=Math.floor(n/spots.length)
-    next[id]={x:clamp(base.x+ring*.025,.08,.92),y:clamp(base.y+ring*.025,.16,.68),scale:base.scale,z:base.z+n}
-  })
+  for(const id of ids){
+    let n=0
+    while(Object.values(next).some(p=>Math.abs(p.x-[.173,.5,.827][n%3])<.13&&Math.abs(p.y-(.5+Math.floor(n/3)))<.4))n++
+    next[id]={x:[.173,.5,.827][n%3],y:.5+Math.floor(n/3),scale:1,z:n+1}
+  }
   poses.value=next
 }
+function initial(){place(props.items.slice(0,6).map(item=>item.id))}
 function load(){
   if(loaded||!props.items.length)return
   loaded=true
-  try{
-    const saved=JSON.parse(localStorage.getItem(STORAGE)||'{}')
-    const valid=new Set(props.items.map(item=>item.id))
-    const restored=Object.fromEntries(Object.entries(saved).filter(([id,p])=>{
-      const pose=p as Pose
-      return valid.has(id)&&pose&&Number.isFinite(pose.x)&&Number.isFinite(pose.y)&&Number.isFinite(pose.scale)
-    })) as Record<string,Pose>
-    poses.value=restored
-  }catch{poses.value={}}
-  if(!Object.keys(poses.value).length)place(props.items.slice(0,5).map(item=>item.id))
+  const valid=new Set(props.items.map(item=>item.id))
+  if(props.saved){
+    poses.value=Object.fromEntries(Object.entries(props.saved).filter(([id,p])=>valid.has(id)&&p&&
+      [p.x,p.y,p.scale,p.z].every(Number.isFinite)&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<10000&&p.scale>=.42&&p.scale<=1.65))
+  }else initial()
 }
-watch(()=>props.items,load,{immediate:true})
+watch(()=>props.items,()=>{if(dialog.value?.open)load()})
+const rows=computed(()=>Math.max(2,...Object.values(poses.value).map(p=>Math.ceil(p.y+.4))))
 const placed=computed(()=>Object.entries(poses.value).map(([id,pose])=>({item:props.items.find(item=>item.id===id),id,pose}))
-  .filter((row):row is {item:Item,id:string,pose:Pose}=>!!row.item).sort((a,b)=>a.pose.z-b.pose.z))
+  .filter((row):row is {item:Item,id:string,pose:Pose}=>!!row.item))
 const available=computed(()=>props.items.filter(item=>!poses.value[item.id]))
 const chosen=computed(()=>placed.value.find(row=>row.id===selected.value))
 
 function open(){
-  load();editing.value=false;selected.value=''
+  load();editing.value=!placed.value.length;selected.value=''
   dialog.value?.showModal()
+  if(stage.value)stage.value.parentElement!.scrollTop=0
 }
 function visit(item:Item){
   if(editing.value){selected.value=item.id;return}
+  dialog.value?.close()
   location.hash=item.url
 }
 function add(item:Item){
   place([item.id]);selected.value=item.id;save()
+  requestAnimationFrame(()=>stage.value?.querySelector('.selected')?.scrollIntoView({block:'center'}))
 }
 function remove(){
   if(!selected.value)return
@@ -69,14 +67,15 @@ function resize(amount:number){
 }
 function reset(){
   if(!confirm('恢复初始陈列？你手动摆放的位置会被重置。'))return
-  poses.value={};place(props.items.slice(0,5).map(item=>item.id));selected.value='';save()
+  poses.value={};initial();selected.value='';save()
 }
 let drag:{id:string,pointer:number,x:number,y:number,startX:number,startY:number,moved:boolean}|null=null
 let suppress=false
 function down(e:PointerEvent,item:Item){
-  if(!editing.value)return
-  e.preventDefault();selected.value=item.id
+  if(!editing.value||drag||e.button!==0)return
+  e.preventDefault();suppress=false;selected.value=item.id
   const pose=poses.value[item.id]
+  poses.value={...poses.value,[item.id]:{...pose,z:Math.max(...Object.values(poses.value).map(p=>p.z))+1}}
   drag={id:item.id,pointer:e.pointerId,x:pose.x,y:pose.y,startX:e.clientX,startY:e.clientY,moved:false}
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
 }
@@ -87,11 +86,12 @@ function move(e:PointerEvent){
   const pose=poses.value[drag.id]
   poses.value={...poses.value,[drag.id]:{...pose,
     x:clamp(drag.x+(e.clientX-drag.startX)/rect.width,.06,.94),
-    y:clamp(drag.y+(e.clientY-drag.startY)/rect.height,.14,.7)}}
+    y:clamp(drag.y+(e.clientY-drag.startY)*rows.value/rect.height,.32,rows.value-.41)}}
 }
 function up(){
   if(!drag)return
   suppress=drag.moved;drag=null;save()
+  if(suppress)setTimeout(()=>{suppress=false},0)
 }
 function click(item:Item){
   if(suppress){suppress=false;return}
@@ -101,42 +101,40 @@ function nudge(e:KeyboardEvent,id:string){
   if(!editing.value||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return
   e.preventDefault()
   const pose=poses.value[id],dx=e.key==='ArrowLeft'?-.01:e.key==='ArrowRight'?.01:0,dy=e.key==='ArrowUp'?-.01:e.key==='ArrowDown'?.01:0
-  poses.value={...poses.value,[id]:{...pose,x:clamp(pose.x+dx,.06,.94),y:clamp(pose.y+dy,.14,.7)}}
+  poses.value={...poses.value,[id]:{...pose,x:clamp(pose.x+dx,.06,.94),y:clamp(pose.y+dy*2,.32,rows.value-.41)}}
   save()
 }
 defineExpose({open})
 </script>
 
 <template>
-  <dialog class="room" ref="dialog" aria-label="我的展厅" @close="save">
+  <dialog class="room scrapbook" ref="dialog" aria-label="私人展厅" @close="save">
     <header class="roomTop">
-      <div class="roomIdentity"><b>GV</b><span><strong>我的展厅</strong></span></div>
+      <div class="roomIdentity"><b>GV</b><span><strong>私人展厅</strong></span></div>
       <div class="roomCounter"><strong>{{String(placed.length).padStart(2,'0')}}</strong><span>件展品</span></div>
       <div class="roomActions">
-        <button v-if="placed.length" class="editRoom" @click="editing=!editing;selected=''">
+        <button class="editRoom" @click="editing=!editing;selected=''">
           <Check v-if="editing"/><Pencil v-else/><span>{{editing?'完成布置':'布置展厅'}}</span>
         </button>
         <button class="round" aria-label="关闭展厅" title="关闭 · Esc" @click="dialog?.close()"><X/></button>
       </div>
     </header>
 
-    <div ref="stage" class="roomStage" :class="{editing}">
-      <div class="roomArchitecture" aria-hidden="true">
-        <i class="wallLeft"></i><i class="wallRight"></i><i class="floor"></i><i class="horizon"></i>
-        <i class="lightCone coneLeft"></i><i class="lightCone coneCenter"></i><i class="lightCone coneRight"></i>
-        <i class="track"></i>
-      </div>
-      <button v-for="{item,id,pose} in placed" :key="id" class="exhibit" :class="{selected:selected===id}"
-        :style="{left:pose.x*100+'%',top:pose.y*100+'%',zIndex:pose.z,'--w':pose.scale*20+'vw','--wm':pose.scale*24+'vw'}"
+    <div class="boardScroll">
+    <div ref="stage" class="roomStage" :class="{editing}" :style="{'--rows':rows}">
+      <button v-for="{item,id,pose} in placed" :key="id" class="exhibit" :class="{selected:selected===id,tacked:pins.includes(id)}"
+        :style="{left:pose.x*100+'%',top:pose.y/rows*100+'%',zIndex:pose.z,
+          '--w':pose.scale*Math.min(29,2+20*(item.ratio||1.8))+'vw','--ratio':item.ratio||1.8}"
         :aria-label="label(item)" @pointerdown="down($event,item)" @pointermove="move" @pointerup="up" @pointercancel="up"
         @click="click(item)" @keydown="nudge($event,id)">
         <span class="exhibitFrame"><img v-if="item.cover" :src="item.cover" alt="" draggable="false"><span v-else>{{label(item)}}</span></span>
         <span class="exhibitLabel"><strong>{{label(item)}}</strong><small>{{item.dev}}</small></span>
         <span v-if="editing" class="moveHint"><Move/></span>
       </button>
-      <div v-if="!placed.length" class="emptyRoom"><LibraryBig/><h2>从一件作品开始布展</h2><p>点击“布置展厅”，从下方藏品架添加作品。</p></div>
+      <div v-if="!placed.length" class="emptyRoom"><LibraryBig/><h2>从一件作品开始布展</h2><p>从下方藏品架添加作品。</p></div>
     </div>
 
+    </div>
     <footer class="roomFooter">
       <template v-if="editing">
         <div class="editBar">

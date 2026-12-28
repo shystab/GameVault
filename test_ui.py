@@ -20,7 +20,9 @@ if not (source/'.test-fixture').is_file():
     photo=base64.b64encode(img.getvalue()).decode()
     c=vault.edit_card('create',patch={'title_cn':'Fixture A'},manual=True,cover=photo)
     vault.catalog.change_gallery(vault,c['id'],add=[photo])
-    vault.edit_card('create',patch={'title_cn':'Fixture B'},manual=True,cover=photo)
+    portrait=io.BytesIO()
+    Image.new('RGB',(440,680),'navy').save(portrait,'PNG')
+    vault.edit_card('create',patch={'title_cn':'Fixture B'},manual=True,cover=base64.b64encode(portrait.getvalue()).decode())
 import server
 
 def check():
@@ -44,12 +46,14 @@ def check():
                 ws.send(json.dumps(dict(id=1,method=method,params=params)))
                 while True:
                     data=json.loads(ws.recv())
+                    assert data.get('method')!='Page.javascriptDialogOpening',data['params']['message']
                     assert data.get('method')!='Runtime.exceptionThrown',data
                     if data.get('id'):return data['result']
             def js(expression):
                 result=call('Runtime.evaluate',expression=expression,returnByValue=True)
                 assert 'exceptionDetails' not in result,result
                 return result['result'].get('value')
+            call('Page.enable')
             call('Runtime.enable')
             def wait(expr):
                 for _ in range(60):
@@ -96,6 +100,9 @@ def check():
                 wait("document.querySelector('.shelf').open && !!document.querySelector('.shotSwitch')")
                 js("document.querySelector('.shelf').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown'}))")
                 wait("document.querySelector('.shotSwitch').textContent.includes('2 / 2')")
+                for tab,selector in enumerate(['.sleeve.center .frontArt','.printArt img','.immersiveArt'],1):
+                    js(f"document.querySelectorAll('.presentationTabs button')[{tab%3}].click()")
+                    wait(f"!!document.querySelector('{selector}') && document.querySelector('.shotSwitch').textContent.includes('2 / 2')")
                 js("document.querySelector('.exitImmersive').click()")
                 wait("!document.querySelector('.shelf').open")
                 print('Gallery write, refresh and vertical browse OK')
@@ -116,6 +123,44 @@ def check():
                 js("document.querySelector('#addCard').click()")
                 wait("editor.open")
                 return
+            # Pin the last entry. It must lead both the wall and the fullscreen sequence.
+            js("window.lead=[...grid.querySelectorAll('.game')].at(-1).hash;[...grid.querySelectorAll('.pinAction')].at(-1).click()")
+            wait("grid.querySelector('.pinned .game')?.hash===window.lead")
+            js("document.querySelector('.chooseView').click()")
+            wait("views.matches(':popover-open')")
+            def click_style(index):
+                # Use pointer hit testing: .click() also works on a button clipped by the popover.
+                x,y,visible=js('''(()=>{const b=views.querySelectorAll('.viewTypes button')[%d];
+                    const rect=b.getBoundingClientRect(),menu=views.getBoundingClientRect();
+                    const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+                    return [x,y,rect.left>=menu.left && rect.right<=menu.right &&
+                        views.scrollWidth<=views.clientWidth && b.contains(document.elementFromPoint(x,y))]})()''' % index)
+                assert visible,'Display option is clipped or obscured'
+                for event in ('mousePressed','mouseReleased'):
+                    call('Input.dispatchMouseEvent',type=event,x=x,y=y,button='left',clickCount=1)
+                wait("!!document.querySelector('main.cabinet')==="+('true' if index else 'false'))
+            click_style(1)
+            click_style(0)
+            click_style(1)
+            js("views.querySelector(':scope > button').click()")
+            wait("!!document.querySelector('main.cabinet .spotTitle') && grid.querySelector('.spotTitle').hash===lead")
+            js("views.hidePopover();exhibition.click()")
+            wait("document.querySelector('.room').open && !!document.querySelector('.exhibit.tacked')")
+            js("document.querySelector('.editRoom').click()")
+            wait("!!document.querySelector('.roomStage.editing')")
+            js("document.querySelector('.exhibit').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}))")
+            wait("JSON.parse(localStorage.gvDisplay).poses && document.querySelector('.exhibit').style.left!=='17.3%'")
+            js("document.querySelector('.room').close()")
+            call('Page.reload')
+            time.sleep(.45)
+            wait("!!document.querySelector('main.cabinet .spotTitle')")
+            js("exhibition.click()")
+            wait("document.querySelector('.exhibit.tacked')?.style.left==='18.3%'")
+            js("document.querySelector('.room').close();views.querySelector('.viewTypes button').click();views.querySelector(':scope > button').click()")
+            wait("!document.querySelector('.spotlight') && !!grid.querySelector('.pinned')")
+            js("grid.querySelector('.pinAction').click()")
+            wait("!grid.querySelector('.pinned')")
+            print('Wall, spotlight, cabinet and saved exhibition OK')
             assert not js("document.querySelector('.shelf').open")
             js("document.querySelector('button[aria-label=全屏浏览]').click()")
             wait("document.querySelector('.shelf').open && !!document.querySelector('.immersiveArt,.immersivePlaceholder')")
@@ -123,6 +168,17 @@ def check():
                 js("document.querySelector('.shelf .immersiveChapter [aria-label=下一部]').click()")
                 wait("document.querySelector('.shelf .immersiveChapter strong').textContent.includes('02')")
             js("document.querySelector('.immersive [aria-label=返回收藏]').click()")
+            for tab,selector in [(1,'.sleeve.center'),(2,'.indices button[aria-current=true]'),(0,'.immersiveWorld')]:
+                js("document.querySelector('.shelfEntry').click()")
+                wait("!!document.querySelector('.shelf[open] .presentationTabs')")
+                js(f"document.querySelectorAll('.presentationTabs button')[{tab}].click()")
+                wait(f"!!document.querySelector('{selector}')")
+                if tab==1 and expected>1:
+                    js("document.querySelector('.filmRail button:nth-child(2)').click()")
+                    wait("document.querySelector('.filmRail button:nth-child(2)').getAttribute('aria-current')==='true'")
+                js("document.querySelector('.exitImmersive').click()")
+                wait("!document.querySelector('.shelf').open")
+                time.sleep(.12)
             js("document.querySelector('#settings').click()")
             wait("document.querySelector('.prefs').open")
             wait("document.querySelector('.prefs textarea').value.includes('mcp_server.py')")
@@ -132,7 +188,7 @@ def check():
             wait("!grid.classList.contains('compact')")
             js("document.querySelector('#privacy').click()")
             wait("document.documentElement.classList.contains('masked')")
-            assert not js("!!document.querySelector('button[aria-label=全屏浏览]')")
+            assert not js("!!document.querySelector('button[aria-label=全屏浏览],#exhibition,.spotlight,.pinAction,.game img')")
             js("document.querySelector('#privacy').click()")
             wait("!document.documentElement.classList.contains('masked')")
             js("document.querySelector('.prefs [aria-label=关闭设置]').click()")

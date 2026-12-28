@@ -15,6 +15,9 @@ class Edge:
 
     def __init__(self, profile):
         self.profile = profile
+        self.tab = self.process = None
+        self._err_file = None
+        self._err_path = None
 
     def start(self):
         import pychrome
@@ -23,17 +26,27 @@ class Edge:
         exe = next((p for p in paths if p.is_absolute() and p.is_file()), None)
         if not exe:
             raise ValueError("未找到 Microsoft Edge")
+        self._err_path = self.profile.parent / "edge-stderr.log"
+        self._err_file = open(self._err_path, "wb")
+        # Edge 157+ relaunches itself on some hosts (including the packaged app)
+        # unless this flag is supplied; the launcher then exits before writing
+        # DevToolsActivePort, so the real browser is never discovered.
         self.process = subprocess.Popen([str(exe), "--headless=new", "--no-first-run",
             "--disable-background-networking", "--disable-extensions", "--disable-sync",
+            "--edge-skip-compat-layer-relaunch",
             "--remote-debugging-port=0", "--user-data-dir="+str(self.profile), "about:blank"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self._err_file,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         marker = self.profile/"DevToolsActivePort"
+        exited_at = None
         with requests.Session() as http:
             http.trust_env = False
-            for _ in range(100):
+            for _ in range(120):
                 if self.process.poll() is not None:
-                    break
+                    if exited_at is None:
+                        exited_at = time.monotonic()
+                    elif time.monotonic() - exited_at > 1.0:
+                        break
                 time.sleep(.1)
                 if not marker.exists():
                     continue
@@ -60,7 +73,21 @@ class Edge:
                 self.call("Fetch.enable",patterns=[{"urlPattern":"*"}])
                 self.call("Emulation.setDeviceMetricsOverride",width=1100,height=680,deviceScaleFactor=1,mobile=False)
                 return
-        raise RuntimeError("Edge 启动失败")
+        code = self.process.poll()
+        detail = ""
+        try:
+            self._err_file.flush()
+            lines = [x.strip() for x in self._err_path.read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()]
+            detail = " | ".join(lines)[-240:]
+        except OSError:
+            pass
+        self.close()
+        message = "Edge 启动失败"
+        if code is not None:
+            message += f"（进程退出码 {code}）"
+        elif detail:
+            message += "（" + detail[:180] + "）"
+        raise RuntimeError(message)
 
     def _route(self, requestId, request, resourceType, **unused):
         try:
@@ -121,17 +148,23 @@ class Edge:
             return base64.b64decode(shot["data"])
         elif action not in ("read","images"):
             raise ValueError("不支持该浏览器操作")
-        if action in ("open","back","click","scroll"):
+        if action in ("open","back"):
+            # CDP navigation returns before the new DOM (and SPA) is ready.
+            until=time.monotonic()+5
+            while time.monotonic()<until:
+                time.sleep(.25)
+                try:
+                    if self.evaluate("""location.protocol.startsWith('http') &&
+                      document.readyState!=='loading' && !!document.body &&
+                      (document.body.innerText.trim().length>30 ||
+                       document.querySelectorAll('a[href],button,input,video[poster]').length>1)"""):
+                        break
+                except Exception:
+                    continue  # the previous JS execution context was discarded
+        elif action in ("click","scroll"):
             time.sleep(.65)
         if action=="images":
-            return self.evaluate("""(start=>{
-              const images=Array.from(document.images,i=>[i.currentSrc||i.src,i.naturalWidth,i.naturalHeight])
-              const urls=new Set(images.map(i=>i[0]))
-              for(const r of performance.getEntriesByType('resource')){
-                if(!urls.has(r.name)&&/[.](webp|avif|png|jpe?g)([?#]|$)/i.test(r.name))images.push([r.name])
-              }
-              return images.filter(i=>/^https?:/.test(i[0])).slice(start,start+25)
-            })("""+str(max(0,amount))+")")
+            return self.pictures(max(0,amount))
         return self.evaluate("""(s=>{
           const root=s?document.querySelector(s):document.body
           if(!root)return {error:'未找到元素'}
@@ -142,12 +175,50 @@ class Edge:
               .filter(x=>root.contains(controls[x.i])).slice(0,32)}
         })("""+json.dumps(selector)+")")
 
+    def pictures(self, start=0):
+        # Rank visible hero artwork before tracking pixels, logos and UI sprites.
+        return self.evaluate(r"""(start=>{
+          const rows=new Map()
+          function add(url,w=0,h=0,score=0){
+            if(!url||!/^https?:/i.test(url)||url.length>2048)return
+            if(!rows.has(url)||score>rows.get(url).score)rows.set(url,{url,w,h,score})
+          }
+          for(const v of document.querySelectorAll('video[poster]'))add(v.poster,0,0,4e6)
+          for(const e of document.querySelectorAll('meta[property="og:image"],meta[name="twitter:image"]')){
+            try{add(new URL(e.content,location.href).href,0,0,1e6)}catch{}
+          }
+          for(const i of document.images){
+            const w=i.naturalWidth,h=i.naturalHeight
+            add(i.currentSrc||i.src,w,h,w*h*(w/h>4||w/h<.35 ? .05 : 1))
+          }
+          for(const e of Array.from(document.querySelectorAll('body,body *')).slice(0,900)){
+            const r=e.getBoundingClientRect()
+            if(r.width<360||r.height<180)continue
+            for(const m of getComputedStyle(e).backgroundImage.matchAll(/url\(["']?(https?:[^"')]+)["']?\)/g))
+              add(m[1],0,0,Math.min(3e6,r.width*r.height))
+          }
+          for(const r of performance.getEntriesByType('resource'))
+            if(/[.](webp|avif|png|jpe?g)([?#]|$)/i.test(r.name))add(r.name)
+          return [...rows.values()].sort((a,b)=>b.score-a.score).slice(start,start+25)
+            .map(({url,w,h})=>w?[url,w,h]:[url])
+        })("""+str(start)+")")
+
     def close(self):
         if self.tab:
-            self.tab.stop()
+            try:
+                self.tab.stop()
+            except Exception:
+                pass
+            self.tab = None
         if self.process and self.process.poll() is None:
             self.process.terminate()
             try:
                 self.process.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 self.process.kill()
+        if self._err_file:
+            try:
+                self._err_file.close()
+            except OSError:
+                pass
+            self._err_file = None

@@ -76,7 +76,10 @@ def describe(cfg, data, prompt=None):
                            timeout=45, allow_redirects=False) as r:
             if r.status_code!=200:
                 raise ValueError
-            value = r.json()["choices"][0]["message"]["content"]
+            response = r.json()
+            if cfg.get("_record_vision") and isinstance(response.get("usage"),dict):
+                cfg["_record_vision"](response["usage"])
+            value = response["choices"][0]["message"]["content"]
             if isinstance(value,str) and value.strip():
                 return value.strip()[:3000]
     except Exception:

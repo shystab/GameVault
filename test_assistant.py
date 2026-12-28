@@ -808,7 +808,104 @@ def image_only_and_preview():
         assert snapshot=={p:p.read_bytes() for p in vault.BASE.rglob("*") if p.is_file()}
 
 
+def cover_protocol():
+    with isolated() as (base, _):
+        mock = MockOpenAI()
+        try:
+            configure(mock.url)
+            folder = base / "assets" / "demo"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "old.png").write_bytes(base64.b64decode(png_base64()))
+            vault.write(base / "cards/demo.json", {"id":"demo","title_cn":"演示","status":"pending",
+                        "assets":{"cover":"old.png","shots":[]}})
+            def respond(payload):
+                n = len(mock.requests)
+                if n == 1:
+                    return {"choices":[{"message":{"role":"assistant","content":"<｜｜DSML｜｜ calls>shell"}}]}
+                if n == 2:
+                    return tool("vault_get", {"id":"demo"})
+                if n == 3:
+                    return tool("image", {"action":"view","path":"assets/demo/old.png\nhttps://example.org/new.jpg"})
+                if n == 4:
+                    return tool("vault_card", {"action":"edit","id":"demo",
+                              "cover":json.loads(request_text(payload).rsplit("Observation:", 1)[-1])["pictures"][1]["path"]})
+                if n == 5:
+                    return tool("python", {"code":"raise SystemExit(7)"})
+                return content("检查结束")
+            mock.responder = respond
+            image = io.BytesIO()
+            Image.new("RGB", (1920, 1080), (80, 100, 20)).save(image, "JPEG")
+            with patch.object(assistant.assistant_tools, "image_bytes", return_value=image.getvalue()):
+                jid = assistant.run("比较并更换演示封面")
+                job = wait_job(jid, timeout=30)
+            assert job["status"] == "completed", job.get("error")
+            assert len(mock.requests) == 6
+            assert job["changed"] and vault.load_card("demo")["assets"]["cover"] != "old.png"
+            assistant.undo(jid)
+            assert vault.load_card("demo")["assets"]["cover"] == "old.png"
+            assert "DSML" not in str(job)
+            assert "image_paths" in request_text(mock.requests[2])
+            assert str(mock.requests[3]["messages"]).count("data:image/") == 2
+            assert job["steps"][-1]["status"] == "error"
+            first = mock.requests[0]
+            assert first["tools"] and "notional tools" not in request_text(first)
+            assert "GameVault" in request_text(first)
+            print("Native tools, cover input, DSML recovery and exit status OK")
+        finally:
+            mock.close()
+
+
+def usage_reporting():
+    from types import SimpleNamespace
+    with isolated() as (base, _):
+        mock = MockOpenAI()
+        try:
+            configure(mock.url)
+            def respond(payload):
+                row = content("用量测试")
+                row["usage"] = {"prompt_tokens": 321, "completion_tokens": 45, "total_tokens": 366}
+                return row
+            mock.responder = respond
+            job = wait_job(assistant.run("测试用量"))
+            assert job["status"] == "completed", job
+            usage = job["usage"]
+            assert usage["calls"] >= 1 and usage["input_tokens"] >= 321 and usage["output_tokens"] >= 45, usage
+            row = {"id": "price", "usage": assistant._empty_usage()}
+            assistant._record_usage(row, SimpleNamespace(input_tokens=1000, output_tokens=100), "deepseek/deepseek-flash")
+            priced = row["usage"]
+            assert priced["context_limit"] == 1000000 and priced["cost_known"] and priced["cost_usd"] > 0, priced
+            assert assistant._clean_usage(priced) == priced
+            print("Assistant usage reporting OK")
+        finally:
+            mock.close()
+
+
+def process_messages():
+    with isolated() as (base, _):
+        mock=MockOpenAI()
+        try:
+            configure(mock.url)
+            def respond(req):
+                row=tool("files",{"action":"read","path":"absent.txt"})
+                if len(mock.requests)==1:
+                    row["choices"][0]["message"]["content"]="<think>hidden</think>我先核对文件。"
+                return row
+            mock.responder=respond
+            job=wait_job(assistant.run("检查文件"),timeout=20)
+            lines=[m for m in job["messages"] if m["role"]=="progress"]
+            assert any(m["content"]=="我先核对文件。" for m in lines)
+            assert any(m.get("failure") for m in lines)
+            assert len(mock.requests)==2 and "两次" in job["messages"][-1]["content"],job["status"]
+            assert "hidden" not in str(lines)
+            assert len(assistant._tool_json("x"*40000))<3700
+        finally:
+            mock.close()
+
+
 def check():
+    process_messages()
+    cover_protocol()
+    usage_reporting()
     image_only_and_preview()
     main_flow()
     stop_retry_and_unknown()

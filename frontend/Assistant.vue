@@ -5,11 +5,12 @@ import {ImagePlus, Check, ChevronRight, FileBox, FolderOpen, Maximize2, Minimize
 
 type Scope={path:string,kind:'root'|'folder'|'exe'}
 type Step={label:string,name:string,status:string,summary:string,arguments?:unknown,result?:unknown}
-type Message={role:string,content:string}
+type Message={role:string,failure?:boolean,content:string}
+type Usage={vision_calls?:number,calls?:number,input_tokens?:number,output_tokens?:number,total_tokens?:number,cost_usd?:number,cost_known?:boolean,context_tokens?:number,context_limit?:number|null}
 type Job={
   has_image?:boolean,id:string,session_id:string,status:string,messages:Message[],steps:Step[],error:string|null,
   changed:{label:string,summary:string}[],confirmation:null|{summary:string,details?:Record<string,unknown>},
-  retry_of:string|null,created_at?:string
+  retry_of:string|null,created_at?:string,compacted?:boolean|string,usage?:Usage
 }
 type Status={configured:boolean,has_key:boolean,base_url:string,model:string,mcp_url?:string,mcp_tools?:string,runtime?:{name:string,version:string|null,available:boolean}}
 const props=defineProps<{desktop:boolean,count:number}>()
@@ -105,6 +106,21 @@ const activity:Record<string,string>={
   vault_missing:'正在检查收藏缺少哪些资料',vault_identify:'正在识别本地作品',
   import_scan:'正在扫描所选目录',import_probe:'正在识别游戏文件',import_confirm:'正在导入作品',
   vault_card:'正在处理作品名片',vault_get:'正在读取名片',vault_list:'正在查找收藏'
+}
+function formatUsage(usage?:Usage){
+  if(!usage||!usage.calls)return ''
+  const num=(value?:number)=>Math.max(0,Number(value)||0)
+  const short=(value:number)=>value>=1000000?(value/1000000).toFixed(2)+'M':value>=1000?(value/1000).toFixed(value>=100000?0:1)+'k':String(value)
+  const parts=[`输入 ${short(num(usage.input_tokens))}`,`输出 ${short(num(usage.output_tokens))}`]
+  if(usage.vision_calls)parts.push('含视觉 '+usage.vision_calls+' 次')
+  if(usage.cost_known){const cost=num(usage.cost_usd);parts.push(`估算 $${cost>=0.01?cost.toFixed(4):cost.toFixed(6)}`)}
+  if(num(usage.context_tokens)>0&&num(usage.context_limit)>0){
+    const percent=Math.min(100,Math.round(num(usage.context_tokens)/num(usage.context_limit)*100))
+    parts.push(`上下文 ${percent}% (${short(num(usage.context_tokens))}/${short(num(usage.context_limit))})`)
+  }else if(num(usage.context_tokens)>0){
+    parts.push(`本轮上下文 ${short(num(usage.context_tokens))}`)
+  }
+  return '模型用量：'+parts.join(' · ')
 }
 function progress(job:Job){
   const last=job.steps.at(-1)
@@ -294,6 +310,7 @@ async function undo(target=current.value){
   busy.value=true;error.value=''
   try{
     await api('undo',{id:target.id})
+    window.dispatchEvent(new Event('vault-changed'))
     finishedChanged.value=true
     await restore()
     notice.value='本次任务的已记录改动已撤销。'
@@ -407,8 +424,12 @@ defineExpose({open})
             </figure>
           </div>
         </details>
-        <p v-if="jobItem.compacted" class="termNotice">对话较长，已保留最近几轮的问答节选。</p>
+        <p v-if="jobItem.compacted" class="termNotice">{{jobItem.compacted==='restored'?'已恢复上次对话摘要，可继续追问。':'对话较长，已保留最近几轮问答节选。'}}</p>
         <p v-if="['queued','running'].includes(jobItem.status)" class="termProgress">{{progress(jobItem)}}</p>
+        <p v-if="formatUsage(jobItem.usage)" class="termNotice" title="按当前模型公开单价估算，未计缓存折扣，仅供参考">{{formatUsage(jobItem.usage)}}</p>
+        <div class="termProgress" aria-live="polite">
+          <p v-for="(line,i) in jobItem.messages.filter(m=>m.role==='progress')" :key="i" :class="{failed:line.failure}">{{line.content}}</p>
+        </div>
         <details v-if="jobItem.steps.length" class="termTrace">
           <summary>{{jobItem.steps.length}} 步操作<span v-if="jobItem.steps.some(s=>s.status==='error')"> · {{jobItem.steps.filter(s=>s.status==='error').length}} 步未成功</span></summary>
         <details v-for="(step,index) in jobItem.steps" :key="jobItem.id+'s'+index" class="termStep" :class="step.status">

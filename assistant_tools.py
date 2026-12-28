@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import urljoin
 
 from PIL import Image, ImageOps
@@ -28,11 +29,11 @@ DEFS=[
     spec("files","list/read/search/write。game/ 是虚拟前缀，仅可读用户选择的游戏范围，写入仅限本次任务工作区。",
          dict(action="操作",path="game/ 或 work/ 开头的相对路径，默认 work/",text="搜索文件名片段或要写入的文字")),
     spec("skill","list 发现本机技能，read 读取技能说明。",dict(action="操作",path="list 返回的路径")),
-    spec("browser","同一任务共用临时 Edge。open/back/read/click/input/scroll/wait/images/screenshot。截图会交给视觉模型。浏览公开资料，不登录，不提交私密信息。",
-         dict(action="操作",url="open 的公开网址",selector="read 可用 CSS，点击或输入可用控件编号字符串或 CSS",text="输入内容",
+    spec("browser","同一任务共用临时 Edge。open/back/read/click/input/scroll/wait/images/screenshot。open 返回主图候选，images 列出更多。截图交给视觉模型。浏览公开资料，不登录，不提交私密信息。",
+         dict(action="操作",url="open 的公开网址",compare_with="open 时传 vault_get 的 image_paths.cover，直接对比原封面与网页大图并返回可写入路径",selector="read 可用 CSS，点击或输入可用控件编号字符串或 CSS",text="输入内容",
               amount="滚动像素、等待毫秒或图片列表起始序号")),
     spec("image","读取原图。info 返回真实尺寸；view 将画面放入模型下一步；compare 让主视觉模型比较多个候选。",
-         dict(action="操作",path="图片 URL、game/ 或 work/ 路径，多张用换行分隔",text="可选的看图问题")),
+         dict(action="操作",path="图片 URL、browser 返回的 page/ 引用、vault_get 返回的 image_paths、game/ 或 work/ 路径，多张用换行分隔",text="可选的看图问题")),
 ]
 TEXT={".txt",".md",".ini",".json",".csv",".log",".xml",".cfg",".acf",".vdf",".yaml",".yml"}
 FORMATS=["JPEG","PNG","WEBP","GIF"]
@@ -56,6 +57,31 @@ def image_bytes(url):
     raise ValueError("图片重定向过多")
 
 
+def card_images(card, job):
+    """Only expose actual image names on a fetched card, never an arbitrary directory."""
+    assets = card.get("assets") or {}
+    cid = card.get("id")
+    if not isinstance(cid, str) or not cid or Path(cid).name != cid or ":" in cid:
+        return {}
+    root = vault.BASE / "assets" / cid
+    if root.resolve() != root.absolute():
+        return {}
+    refs = {}
+    for name in [assets.get("cover"), *(assets.get("shots") or [])]:
+        if not isinstance(name, str) or not name or Path(name).name != name or ":" in name:
+            continue
+        p = root / name
+        if p.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp") or not p.is_file() or p.resolve() != p:
+            continue
+        ref = "assets/" + cid + "/" + name
+        job.setdefault("_card_images", {})[ref] = p
+        if name == assets.get("cover"):
+            refs["cover"] = ref
+        else:
+            refs.setdefault("shots", []).append(ref)
+    return refs
+
+
 class Workspace:
     edge=None
 
@@ -64,6 +90,7 @@ class Workspace:
         self.home=Path(self.tmp.name)
         self.work=self.home/"work"
         self.work.mkdir()
+        self.pages={}
         self.game=None
         if scope:
             folder=Path(scope["path"])
@@ -80,7 +107,14 @@ class Workspace:
             self.tmp.cleanup()
 
     def resolve(self,path,write=False):
-        root,_,tail=path.replace("\\","/").partition("/")
+        path=path.replace("\\","/")
+        if path.startswith("/") or ":" in path:
+            raise ValueError("请使用工作区相对路径")
+        while path.startswith("work/work/"):
+            path=path[5:]
+        if not path.startswith(("work/","game/")):
+            path="work/"+path
+        root,_,tail=path.partition("/")
         base=self.work if root=="work" else self.game if root=="game" and not write else None
         if not base or ":" in tail or tail.startswith("/") or ".." in Path(tail).parts:
             raise ValueError("只可读所选游戏目录或本任务工作区，只能写 work/")
@@ -175,11 +209,62 @@ class Workspace:
             from assistant_browser import Edge
             self.edge=Edge(self.home/"profile")
         result=self.edge.run(action,**kwargs)
+        if action in ("open","images"):
+            rows = result if action=="images" else self.edge.pictures()[:10]
+            candidates=[]
+            for url,*size in rows:
+                ref="page/"+hashlib.sha256(url.encode()).hexdigest()[:12]
+                self.pages[ref]=url
+                entry=dict(path=ref, file=url.split("?")[0].rsplit("/",1)[-1][:80])
+                if size:
+                    entry["size"]=size
+                if action=="images":
+                    entry["url"]=url
+                candidates.append(entry)
+            if action=="images":
+                return candidates
+            if candidates:
+                result["image_candidates"]=candidates
         if action=="screenshot":
             name="work/screen.jpg"
             self.resolve(name,True).write_bytes(result)
             return {"path":name}
         return result
+
+    def preview_art(self, page, previous, job):
+        """Use the normal image reader and keep only distinct, full-size options."""
+        pictures=[]
+        frames=[]
+        fingerprints=set()
+        deadline=time.monotonic()+12
+        for source in [previous]+[row["path"] for row in page.get("image_candidates",[])]:
+            if time.monotonic()>deadline:
+                break
+            scratch={"_card_images": job.get("_card_images",{})}
+            try:
+                item=self.image("view",source,text="",job=scratch,cfg={})["pictures"][0]
+            except (ValueError,OSError):
+                continue
+            photo=scratch["_frames"][0]
+            w,h=item["width"],item["height"]
+            current=source==previous
+            if not current and (min(w,h)<400 or max(w,h)<720 or not .45<=w/h<=2.5):
+                continue
+            key=photo.resize((12,12)).tobytes()
+            if key in fingerprints:
+                continue
+            fingerprints.add(key)
+            pictures.append(dict(role="现封面" if current else "候选",index=len(frames)+1,
+                                 path=item["path"],width=w,height=h))
+            photo.thumbnail((880,880))
+            frames.append(photo)
+            if len(frames)>=4:
+                break
+        if not frames:
+            return page
+        job.setdefault("_frames",[]).extend(frames)
+        return dict(url=page["url"],title=page["title"],pictures=pictures,
+                    note="按顺序展示。选好后直接用 vault_card 编辑，顶层 cover 传候选的 work/ 路径。没有合适的再找其他来源。")
 
     def cover(self,path):
         # Keep binary data out of the model context and the job transcript.
@@ -193,16 +278,21 @@ class Workspace:
         return base64.b64encode(raw).decode("ascii")
 
     def image(self,action,path="",text="",*,cfg,job):
-        sources=[x.strip() for x in path.splitlines() if x.strip()]
+        sources=[x.strip() for x in path.replace("\\n","\n").splitlines() if x.strip()]
         if not 1<=len(sources)<=6 or action not in ("info","view","compare"):
             raise ValueError("每次查看 1 至 6 张原图")
         rows=[]; photos=[]
         for source in sources:
             try:
+                source=self.pages.get(source,source)
                 if source.startswith(("https://","http://")):
                     raw=image_bytes(source)
                 else:
-                    p=self.resolve(source)
+                    p=job.get("_card_images",{}).get(source)
+                    if p is None:
+                        p=self.resolve(source)
+                    elif p.resolve()!=p:
+                        raise ValueError("收藏图片路径已改变")
                     if not p.is_file() or p.stat().st_size>16*1024**2:
                         raise ValueError("文件无效或超过 16 MB")
                     raw=p.read_bytes()
@@ -228,6 +318,7 @@ class Workspace:
         if action=="view":
             job.setdefault("_frames",[]).extend(photos)
         else:
+            job.setdefault("_frames",[]).extend(photos)
             encoded=[]
             for photo in photos:
                 buf=io.BytesIO()
@@ -245,7 +336,10 @@ def run(job,name,args,cfg):
     opts={k:v for k,v in args.items() if v is not None}
     if name=="image":
         return space.image(**opts,cfg=cfg,job=job)
+    previous=opts.pop("compare_with",None) if name=="browser" else None
     result=getattr(space,name)(**opts)
+    if previous and opts.get("action")=="open" and isinstance(result,dict) and result.get("image_candidates"):
+        return space.preview_art(result,previous,job)
     if name=="browser" and opts.get("action")=="screenshot":
         return space.image("view",result["path"],cfg=cfg,job=job)
     return result

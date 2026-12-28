@@ -44,17 +44,17 @@ python release.py --legacy   # 旧 pywebview 便携包（仅兼容用途）
 
 1. 在干净副本里运行 npm run build 和所有 test_*.py，测试使用临时库、无头 Edge 和本地模拟服务。再运行 python release.py。
 2. 核对 dist 下三个 zip 的文件清单、隐私扫描和 SHA256。解压空库运行 GameVault.exe --smoke。AI 版构建需要网络获取校验过的 Python 3.13.12 和预置依赖，还需检查 _python/python.exe 能导入 requests、PIL、pychrome。更新程序前备份，仅整目录替换程序及运行库，保留本地数据与设置。
-3. 公开仓库只同步源码白名单，基于最新 origin/main 和 origin/ai 分别提交，禁止推送私有仓库历史。轻量版标记 v1.2.0 并设为 latest，AI 版标记 v1.2.0-ai 并设为预发布。分别上传 Windows、源码和 Skill 三个资产，下载验证哈希及最新版本指向。
+3. 公开仓库只同步源码白名单，基于最新 origin/main 和 origin/ai 分别提交，禁止推送私有仓库历史。轻量版标记 v1.3.0 并设为 latest，AI 版标记 v1.3.0-ai 并设为预发布。分别上传 Windows、源码和 Skill 三个资产，下载验证哈希及最新版本指向。
 
 ## 备份与私有数据
 
-需要备份：`cards/`、`assets/`、`series/`、`studios/`、`groups.json`、`aliases.json`、`notes.private.json`、`clues.private.json`、`lookup-drafts.private.json`、`.history/`、`config.local.json`。`ai.private.json` 含有明文 API Key，默认不纳入公开备份或源码包；如需迁移，应只通过受信任的私人备份渠道处理。`ai-undo.private.json` 保存 AI 操作撤销记录，不含 Key，但属于私人收藏数据，也只应随私人备份迁移。
+需要备份：`display.private.json`（桌面版的视图、置顶顺序与展厅位置）、`cards/`、`assets/`、`series/`、`studios/`、`groups.json`、`aliases.json`、`notes.private.json`、`clues.private.json`、`lookup-drafts.private.json`、`.history/`、`config.local.json`。`ai.private.json` 含有明文 API Key，默认不纳入公开备份或源码包；如需迁移，应只通过受信任的私人备份渠道处理。`ai-undo.private.json` 保存 AI 操作撤销记录，不含 Key，但属于私人收藏数据，也只应随私人备份迁移。
 
 运行时生成的私有文件（均已 gitignore）：`.history/`、`clues.private.json`、`notes.private.json`、`lookup-drafts.private.json`、`lookup-contributions/`、`.private-display`、`.compact-display`、`.original-title`。`ai.private.json`（内置助手的本地模型配置与 Key）和 `ai-undo.private.json`（跨进程撤销记录）也已 gitignore，并由发布白名单排除。`ui/*.json` 可以随时用 `python vault.py export` 重新生成。
 
 升级时先备份，再把私有数据复制到新解压目录；静态资源 `GameLookup-skill.zip` 不包含任何私人文件。
 
-## v1.2.0 对话与发布
+## v1.3.0 对话与发布
 
 内置助手通过本机 WebSocket 实时显示任务、步骤与消息，断线自动重连，连接不可用时回退 HTTP。重启后恢复最近对话，输入 `/new` 开始新会话。`assistant-sessions.private.json` 保存有限的历史摘要，只留在本地。请勿分享或提交此文件。
 

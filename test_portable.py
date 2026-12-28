@@ -65,7 +65,35 @@ else:
         assert [x.name for x in folder.iterdir()]==['demo.exe']
         print('Portable OK')
 
+def check_display():
+    import server, tauri_desktop
+    from unittest.mock import Mock
+    prefs={'rack':True,'spot':True,'dev':False,'mode':'flow','pins':['example'],'poses':{}}
+    with TemporaryDirectory(dir=release.ROOT) as isolated, patch.object(server.vault,'BASE',Path(isolated)):
+        for startup in range(2):
+            http=server.ThreadingHTTPServer(('127.0.0.1',0),tauri_desktop.DesktopHandler)
+            http.window=Mock()
+            threading.Thread(target=http.serve_forever,daemon=True).start()
+            url=f'http://127.0.0.1:{http.server_port}'
+            def send(action,origin=url):
+                return requests.post(url+'/api/window',headers={'Origin':origin},
+                                     json={'action':action,'display':prefs} if action=='display' else {'action':action},timeout=4)
+            try:
+                if startup==0:
+                    (Path(isolated)/'display.private.json').write_text('{bad')
+                    assert not send('init').json()['display']
+                    assert send('display','https://example.org').status_code==403
+                    assert send('display').ok
+                else:
+                    assert send('init').json()['display']==prefs
+            finally:
+                http.shutdown()
+                http.server_close()
+    print('Desktop layout persistence OK')
+
+
 def check_api():
+    check_display()
     import server
     http=server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler)
     threading.Thread(target=http.serve_forever,daemon=True).start()

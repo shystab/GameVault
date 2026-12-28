@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import {ref,shallowRef,computed,onMounted,nextTick} from 'vue'
 import {LibraryBig, Building2,Layers,Folder,Settings2,Search,Plus,SlidersHorizontal,
-  ArrowDownWideNarrow, X, Minus, Square, RefreshCw,EyeOff,FolderOpen,Grid3x3,Languages,GalleryHorizontalEnd,Terminal} from 'lucide-vue-next'
+  ArrowDownWideNarrow, X, Minus, Square, RefreshCw,PanelsTopLeft,Check,FolderOpen,Grid3x3,Languages,GalleryHorizontalEnd,Terminal} from 'lucide-vue-next'
 import Studio from './Studio.vue'
+import Room from './Room.vue'
+import Wall from './Wall.vue'
 import Shelf from './Shelf.vue'
 import Viewer from './Viewer.vue'
 import ImportFlow from './ImportFlow.vue'
@@ -11,6 +13,8 @@ import {start} from './library.js'
 
 type Entry={id:string,title:string,url:string,original?:string,dev?:string,cover?:string,art?:string,count?:number,roles?:string,
   color?:string,pictures?:string[],homepage?:string}
+const room=ref<InstanceType<typeof Room>>()
+const wall=ref<InstanceType<typeof Wall>>()
 const shelf=ref<InstanceType<typeof Shelf>>()
 const firm=shallowRef()
 const viewer=ref<InstanceType<typeof Viewer>>()
@@ -25,8 +29,8 @@ const empty=ref(false),ready=ref(false),error=ref(''),settings=ref<HTMLDialogEle
 const native=ref(false),masked=ref(false)
 const desktop=new URLSearchParams(location.search).has('desktop')
 const $=(id:string)=>document.getElementById(id)!
-async function command(action:string){
-  const r=await fetch('/api/window',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})})
+async function command(action:string,display?:unknown){
+  const r=await fetch('/api/window',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,display})})
   if(!r.ok)throw Error('窗口操作失败')
   return r.json()
 }
@@ -48,6 +52,40 @@ async function toggleTitle(){
   else localStorage.originalTitle=String(value)
   original.value=value
 }
+// WebView2 receives a different origin after each launch. Desktop preferences live beside the collection.
+function restore(raw:any){
+  const pins:string[]=Array.isArray(raw?.pins)?raw.pins.filter((v:unknown)=>typeof v==='string'):[]
+  return {rack:raw?.rack===true,spot:raw?.spot===true,dev:raw?.dev!==false,
+    scale:[85,100,115,130].includes(raw?.scale)?raw.scale:100,
+    mode:['immersive','flow','album'].includes(raw?.mode)?raw.mode:'immersive',
+    pins:[...new Set(pins)],poses:raw?.poses&&typeof raw.poses==='object'?raw.poses:null}
+}
+const display=ref(restore(null))
+if(!desktop)try{display.value=restore(JSON.parse(localStorage.gvDisplay||'null'))}catch{}
+let rerender:(()=>void)|undefined
+let saving=Promise.resolve()
+function update(patch:Partial<typeof display.value>){
+  const next={...display.value,...patch}
+  display.value=next
+  saving=saving.then(async()=>{
+    if(native.value)await command('display',next)
+    else localStorage.gvDisplay=JSON.stringify(next)
+  }).catch(()=>{error.value='无法保存陈列偏好，请检查本地存储空间或目录权限。'})
+}
+function repin(pins:string[]){
+  wall.value?.capture()
+  update({pins})
+  rerender?.()
+}
+function styleChange(patch:Partial<typeof display.value>){
+  wall.value?.capture()
+  update(patch)
+}
+const roomItems=computed(()=>{
+  const rank=new Map(display.value.pins.map((id,i)=>[id,i]))
+  return [...collection.value].sort((a,b)=>(rank.get(a.id)??Infinity)-(rank.get(b.id)??Infinity))
+})
+
 const compact=ref(localStorage.compactDisplay==='true')
 const config=ref(''),copyStatus=ref('')
 const aiProviders=[{id:'deepseek',label:'DeepSeek',base:'https://api.deepseek.com'},{id:'openai',label:'OpenAI',base:'https://api.openai.com/v1'},{id:'openrouter',label:'OpenRouter',base:'https://openrouter.ai/api/v1'},{id:'custom',label:'自定义（OpenAI 兼容）',base:''}] as const
@@ -168,6 +206,7 @@ onMounted(async()=>{
       try{
         const state=await command('init')
         native.value=true
+        display.value=restore(state.display)
         $('sort').selectedIndex=Number(state.sort)||0
         compact.value=!!state.compact
         original.value=!!state.original
@@ -196,7 +235,7 @@ onMounted(async()=>{
       if(action)command(action)
     })
     await nextTick()
-    await start({page,firm,items,collection,empty,filters,attachWindow,viewer:viewer.value,
+    rerender=await start({pinned:()=>display.value.pins,page,firm,items,collection,empty,filters,attachWindow,viewer:viewer.value,
       shelf:()=>shelf.value,saveSort:native.value?(n:number)=>command('sort:'+n):null})
     ready.value=true
   }catch(e){error.value=String(e)}
@@ -206,31 +245,46 @@ onMounted(async()=>{
   <Viewer ref="viewer"/>
   <Assistant ref="assistant" :desktop="desktop" :count="collection.length" @configure="preferences"/>
   <ImportFlow ref="importer" :desktop="desktop"/>
-  <Shelf v-if="!masked" ref="shelf" :native="native" :command="command" :items="items" :original="original"/>
+  <Room v-if="!masked" ref="room" :items="roomItems" :original="original" :pins="display.pins" :saved="display.poses" @save="update({poses:$event})"/>
+  <Shelf :presentation="display.mode" @presentation="update({mode:$event})" v-if="!masked" ref="shelf" :native="native" :command="command" :items="items" :original="original"/>
   <div id="frame" v-if="native" class="frame">
     <div class="drag"></div>
     <button data-win="minimize" aria-label="最小化"><Minus/></button>
     <button data-win="maximize" aria-label="最大化或还原"><Square/></button>
     <button data-win="close" aria-label="关闭"><X/></button>
   </div>
-  <nav aria-label="主导航">
+  <nav aria-label="主导航" :class="{ivory:display.rack&&!page.list&&!masked}">
     <a class="brand" href="#/" aria-label="GameVault 首页" title="GameVault"><b>GV</b></a>
     <span class="navRule" aria-hidden="true"></span>
     <a v-for="[key,label,icon] in nav" :key="key" :href="'#/'+key" :class="{active:active===key}" :aria-label="label" :title="label">
       <component :is="icon"/><span>{{label}}</span>
     </a>
+    <button v-if="!masked" id="exhibition" title="私人展厅" @click="room?.open()"><PanelsTopLeft/><span>展厅</span></button>
     <button id="assistant" aria-label="助手 / 任务终端" title="助手 / 任务终端" @click="assistant?.open()"><Terminal/><span>终端</span></button>
     <button id="settings" @click="preferences" aria-label="设置" title="设置"><Settings2/><span>设置</span></button>
   </nav>
-  <main>
+  <main :class="{cabinet:display.rack&&!page.list&&!masked}">
     <header>
       <div class="heading"><div class="titleLine"><h1>{{page.title}}</h1><span class="count" v-if="ready">{{String(items.length).padStart(2,'0')}}</span></div></div>
       <div class="search"><Search/><input type="search" id="search" placeholder="搜索收藏" aria-label="搜索"><kbd>/</kbd></div>
       <div class="controls" v-show="!page.list">
         <label class="sort" title="排序"><ArrowDownWideNarrow/><select id="sort" aria-label="排序"><option>默认排序</option><option>评分最高</option><option>最新发售</option><option>名称</option><option>最近更新</option><option>体积最大</option></select></label>
         <button id="filter" title="筛选" aria-label="筛选" :class="{on:filters.length}"><SlidersHorizontal/></button>
-        <button v-if="!masked&&items.length" class="shelfEntry" title="全屏浏览" aria-label="全屏浏览" @click="shelf?.open()"><GalleryHorizontalEnd/><span>全屏</span></button>
-        <button class="density" title="紧凑排列" aria-label="紧凑排列" :aria-pressed="compact" @click="density(!compact)"><Grid3x3/></button>
+        <button v-if="!masked&&items.length" class="shelfEntry" title="全屏浏览" aria-label="全屏浏览" @click="shelf?.open(wall?.featuredId())"><GalleryHorizontalEnd/><span>全屏</span></button>
+        <button class="chooseView" popovertarget="views" aria-label="视图" title="视图"><Grid3x3/></button>
+        <div id="views" popover>
+          <strong>陈列样式</strong>
+          <div class="viewTypes">
+            <button :aria-pressed="!display.rack" @click="styleChange({rack:false})">画廊</button>
+            <button :aria-pressed="display.rack" @click="styleChange({rack:true})">藏品架</button>
+          </div>
+          <button v-if="!page.route&&!masked" :aria-pressed="display.spot" @click="styleChange({spot:!display.spot})">置顶主视觉<Check v-if="display.spot"/></button>
+          <small v-if="!page.route&&!masked&&!display.pins.length">悬停作品，点击图钉置顶</small>
+          <button :aria-pressed="display.dev" @click="update({dev:!display.dev})">显示厂商<Check v-if="display.dev"/></button>
+          <button class="density" :aria-pressed="compact" @click="wall?.capture();density(!compact)">紧凑排列<Check v-if="compact"/></button>
+          <label>封面大小 <input type="range" min="85" max="130" step="15" :value="display.scale" @input="styleChange({scale:Number(($event.target as HTMLInputElement).value)})"></label>
+        </div>
+
         <button class="accent" popovertarget="addMenu" title="添加与管理" aria-label="添加与管理"><Plus/></button>
         <div id="addMenu" popover @click="($event.currentTarget as HTMLElement).hidePopover()">
           <button v-if="desktop" id="importGames" @click="importer?.open()"><FolderOpen/>导入游戏…</button>
@@ -243,7 +297,7 @@ onMounted(async()=>{
     <Studio v-if="firm" :key="firm.id" :firm="firm" :title="page.title" :background="masked?undefined:items.find(i=>i.cover)?.cover"/>
     <div id="chips" v-if="!page.list && filters.length"><button v-for="f in filters" :data-index="f.index" :key="f.index">{{f.label}} ×</button><button data-reset>重置</button></div>
     <p v-if="error" role="alert">{{error}}</p>
-    <section id="grid" :class="{list:page.list,compact:compact&&!page.list}">
+    <section id="grid" :class="{list:page.list,compact:compact&&!page.list,laidOut:!page.list&&items.length}">
       <template v-if="page.list">
         <article v-for="item in items" :key="item.id">
           <a :href="item.url">
@@ -256,20 +310,8 @@ onMounted(async()=>{
           </div>
         </article>
       </template>
-      <template v-else>
-        <a class="game" v-for="(item,i) in items" :key="item.id" :href="item.url" :title="masked?undefined:(original&&item.original||item.title)">
-          <div class="box">
-            <template v-if="item.cover">
-              <div class="wash" aria-hidden="true"><img :src="item.cover" alt="" loading="lazy"></div>
-              <img :src="item.cover" alt="" loading="lazy" decoding="async">
-            </template>
-            <div v-else class="placeholder">{{item.title}}</div>
-            <EyeOff v-if="masked" class="veil"/>
-          </div>
-          <div class="gameTitle"><strong>{{masked?'藏品 '+String(i+1).padStart(2,'0'):(original&&item.original||item.title)}}</strong><small>{{String(i+1).padStart(2,'0')}}</small></div>
-          <span v-if="!masked">{{item.dev}}</span>
-        </a>
-      </template>
+      <Wall v-else-if="items.length" ref="wall" :items="items" :home="!page.route" :original="original"
+        :masked="masked" :compact="compact" :display="display" @pins="repin" @browse="shelf?.open($event)"/>
       <article v-if="ready&&!items.length" class="welcome">
         <LibraryBig/>
         <h2>{{empty?'收藏第一部作品':page.route==='groups'?'还没有分组':'没有匹配的内容'}}</h2>

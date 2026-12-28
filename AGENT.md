@@ -236,7 +236,7 @@ ignored        不是游戏 / 不想整理（如工具、非游戏目录）
 
 本地作品检索优先用 vault_query，支持 query、developer、publisher、genre、since、status、group_by，按 next_offset 翻页。find_game 对明确编号只提供待核实候选，需再调用对应 probe。
 
-## v1.2.0 对话与发布
+## v1.3.0 对话与发布
 
 内置助手通过本机 WebSocket 实时显示任务、步骤与消息，断线自动重连，连接不可用时回退 HTTP。重启后恢复最近对话，输入 `/new` 开始新会话。`assistant-sessions.private.json` 保存有限的历史摘要，只留在本地。请勿分享或提交此文件。
 
